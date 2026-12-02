@@ -1,0 +1,1092 @@
+{
+  "schema_version": "1.0",
+  "release": "1.0",
+  "total_modules": 56,
+  "modules": [
+    {
+      "name": "open_addr_gen_nd",
+      "file": "open_addr_gen_nd.v",
+      "domain": "compute",
+      "deps": [],
+      "reset_contract": "sync_rst_high",
+      "latency": "1 cyc launch",
+      "throughput": "II=1",
+      "param_matrix": [
+        [],
+        [
+          "ADDR_W=20",
+          "DIM_W=8"
+        ]
+      ]
+    },
+    {
+      "name": "open_async_fifo",
+      "file": "open_async_fifo.v",
+      "domain": "memory",
+      "deps": [
+        "open_cdc_sync",
+        "open_sdp_ram"
+      ],
+      "reset_contract": "coordinated_wr_rd_rst",
+      "latency": "1 cyc rd + 2 cyc CDC",
+      "throughput": "II=1",
+      "param_matrix": [
+        [],
+        [
+          "DATA_W=16",
+          "ADDR_W=4"
+        ]
+      ]
+    },
+    {
+      "name": "open_axi_bram_ctrl",
+      "file": "open_axi_bram_ctrl.v",
+      "domain": "stream_bus",
+      "deps": [
+        "open_tdp_ram"
+      ],
+      "reset_contract": "sync_aresetn_low",
+      "latency": "1 cyc read",
+      "throughput": "II=1 simultaneous R/W",
+      "param_matrix": [
+        [],
+        [
+          "ADDR_W=12",
+          "DATA_W=64",
+          "ID_W=2"
+        ],
+        [
+          "ADDR_W=10",
+          "DATA_W=32",
+          "ID_W=1"
+        ]
+      ]
+    },
+    {
+      "name": "open_axi_burst_gen",
+      "file": "open_axi_burst_gen.v",
+      "domain": "stream_bus",
+      "deps": [],
+      "reset_contract": "sync_aresetn",
+      "latency": "1 cyc",
+      "throughput": "II=1 burst/cyc",
+      "param_matrix": [
+        [],
+        [
+          "LEN_W=10",
+          "DATA_W=64",
+          "MAX_BURST_BEATS=16"
+        ],
+        [
+          "DATA_W=32",
+          "MAX_BURST_BEATS=256"
+        ],
+        [
+          "DATA_W=8",
+          "MAX_BURST_BEATS=12"
+        ]
+      ]
+    },
+    {
+      "name": "open_axi_checker",
+      "file": "open_axi_checker.v",
+      "domain": "stream_bus",
+      "deps": [],
+      "reset_contract": "sync_aresetn",
+      "latency": "passive monitor",
+      "throughput": "full AXI4",
+      "param_matrix": [
+        [],
+        [
+          "STALL_LIMIT=0"
+        ]
+      ]
+    },
+    {
+      "name": "open_axi_rd_engine",
+      "file": "open_axi_rd_engine.v",
+      "domain": "stream_bus",
+      "deps": [
+        "open_axi_burst_gen",
+        "open_credit_ctrl",
+        "open_sync_fifo"
+      ],
+      "reset_contract": "sync_aresetn_low",
+      "latency": "decoupled AR/R",
+      "throughput": "II=1 R stream",
+      "param_matrix": [
+        [],
+        [
+          "DATA_W=32",
+          "MAX_BURST_BEATS=8",
+          "OUTST_LOG2=2"
+        ],
+        [
+          "DATA_W=128",
+          "LEN_W=16",
+          "OUTST_LOG2=4"
+        ]
+      ]
+    },
+    {
+      "name": "open_axi_wr_engine",
+      "file": "open_axi_wr_engine.v",
+      "domain": "stream_bus",
+      "deps": [
+        "open_axi_burst_gen",
+        "open_credit_ctrl",
+        "open_sync_fifo"
+      ],
+      "reset_contract": "sync_aresetn",
+      "latency": "pipelined AW/W/B",
+      "throughput": "II=1 W beats",
+      "param_matrix": [
+        [],
+        [
+          "DATA_W=32",
+          "MAX_BURST_BEATS=8",
+          "OUTST_LOG2=2"
+        ]
+      ]
+    },
+    {
+      "name": "open_axil_csr",
+      "file": "open_axil_csr.v",
+      "domain": "stream_bus",
+      "deps": [],
+      "reset_contract": "sync_aresetn",
+      "latency": "0 cyc wr / 1 cyc rd",
+      "throughput": "1 txn/2 cyc",
+      "param_matrix": [
+        [],
+        [
+          "ADDR_W=16",
+          "DATA_W=64"
+        ]
+      ]
+    },
+    {
+      "name": "open_axil_demux",
+      "file": "open_axil_demux.v",
+      "domain": "stream_bus",
+      "deps": [],
+      "reset_contract": "sync_aresetn_low",
+      "latency": "2 cyc req",
+      "throughput": "1 txn/slv",
+      "param_matrix": [
+        [],
+        [
+          "N_SLV=1",
+          "ADDR_W=12",
+          "SLV_ADDR_W=12"
+        ],
+        [
+          "N_SLV=3",
+          "ADDR_W=16",
+          "SLV_ADDR_W=12"
+        ],
+        [
+          "N_SLV=8",
+          "ADDR_W=20",
+          "SLV_ADDR_W=12",
+          "DATA_W=64"
+        ]
+      ]
+    },
+    {
+      "name": "open_axis_checker",
+      "file": "open_axis_checker.v",
+      "domain": "stream_bus",
+      "deps": [],
+      "reset_contract": "sync_aresetn",
+      "latency": "passive monitor",
+      "throughput": "1 beat/cyc",
+      "param_matrix": [
+        [],
+        [
+          "STALL_LIMIT=0"
+        ],
+        [
+          "STALL_LIMIT=1"
+        ]
+      ]
+    },
+    {
+      "name": "open_axis_demux",
+      "file": "open_axis_demux.v",
+      "domain": "stream_bus",
+      "deps": [],
+      "reset_contract": "sync_aresetn",
+      "latency": "0 cyc",
+      "throughput": "II=1",
+      "param_matrix": [
+        [],
+        [
+          "N_OUT=3",
+          "DEST_W=2",
+          "INVALID_POLICY=0"
+        ],
+        [
+          "N_OUT=3",
+          "DEST_W=2",
+          "INVALID_POLICY=1"
+        ],
+        [
+          "N_OUT=2",
+          "DEST_W=1",
+          "LOCK_PACKET=0"
+        ]
+      ]
+    },
+    {
+      "name": "open_axis_dwidth_conv",
+      "file": "open_axis_dwidth_conv.v",
+      "domain": "stream_bus",
+      "deps": [],
+      "reset_contract": "sync_aresetn",
+      "latency": "0 or 1 cyc",
+      "throughput": "II=1",
+      "param_matrix": [
+        [],
+        [
+          "S_W=32",
+          "M_W=32"
+        ],
+        [
+          "S_W=64",
+          "M_W=16"
+        ],
+        [
+          "S_W=8",
+          "M_W=64"
+        ]
+      ]
+    },
+    {
+      "name": "open_axis_fork",
+      "file": "open_axis_fork.v",
+      "domain": "stream_bus",
+      "deps": [],
+      "reset_contract": "sync_aresetn",
+      "latency": "0 cyc",
+      "throughput": "II=1",
+      "param_matrix": [
+        [],
+        [
+          "N_OUT=3",
+          "DATA_W=64"
+        ],
+        [
+          "N_OUT=4"
+        ]
+      ]
+    },
+    {
+      "name": "open_axis_join2",
+      "file": "open_axis_join2.v",
+      "domain": "stream_bus",
+      "deps": [],
+      "reset_contract": "sync_aresetn",
+      "latency": "1 cyc",
+      "throughput": "II=1",
+      "param_matrix": [
+        [],
+        [
+          "A_W=8",
+          "B_W=32"
+        ]
+      ]
+    },
+    {
+      "name": "open_axis_keep_pack",
+      "file": "open_axis_keep_pack.v",
+      "domain": "stream_bus",
+      "deps": [],
+      "reset_contract": "sync_aresetn",
+      "latency": "1 cyc",
+      "throughput": "II=1",
+      "param_matrix": [
+        [],
+        [
+          "DATA_W=64"
+        ]
+      ]
+    },
+    {
+      "name": "open_axis_mux",
+      "file": "open_axis_mux.v",
+      "domain": "stream_bus",
+      "deps": [
+        "open_rr_arbiter"
+      ],
+      "reset_contract": "sync_aresetn",
+      "latency": "1 cyc arb + II=1",
+      "throughput": "II=1",
+      "param_matrix": [
+        [],
+        [
+          "N_IN=1",
+          "LOCK_PACKET=0"
+        ],
+        [
+          "N_IN=3",
+          "LOCK_PACKET=1"
+        ]
+      ]
+    },
+    {
+      "name": "open_axis_pkt_fifo",
+      "file": "open_axis_pkt_fifo.v",
+      "domain": "memory",
+      "deps": [
+        "open_sdp_ram"
+      ],
+      "reset_contract": "sync_aresetn_low",
+      "latency": "store-and-forward (1 frame)",
+      "throughput": "II=1",
+      "param_matrix": [
+        [],
+        [
+          "DATA_W=64",
+          "KEEP_W=8",
+          "ADDR_W=6",
+          "DROP_ON_FULL=0"
+        ],
+        [
+          "DATA_W=8",
+          "KEEP_W=1",
+          "ADDR_W=4",
+          "DROP_ON_FULL=1"
+        ]
+      ]
+    },
+    {
+      "name": "open_axis_switch",
+      "file": "open_axis_switch.v",
+      "domain": "stream_bus",
+      "deps": [
+        "open_rr_arbiter",
+        "open_skid_buffer"
+      ],
+      "reset_contract": "sync_aresetn",
+      "latency": "1..2 cyc",
+      "throughput": "M x N non-blocking",
+      "param_matrix": [
+        [],
+        [
+          "N_IN=3",
+          "N_OUT=5",
+          "DEST_W=3",
+          "OUT_REG=0"
+        ],
+        [
+          "N_IN=2",
+          "N_OUT=2",
+          "DEST_W=1",
+          "OUT_REG=1"
+        ]
+      ]
+    },
+    {
+      "name": "open_bf16_fma",
+      "file": "open_bf16_fma.v",
+      "domain": "compute",
+      "deps": [
+        "open_lzc"
+      ],
+      "reset_contract": "sync_rst_high",
+      "latency": "6 cyc",
+      "throughput": "II=1",
+      "param_matrix": [
+        []
+      ]
+    },
+    {
+      "name": "open_cam",
+      "file": "open_cam.v",
+      "domain": "memory",
+      "deps": [],
+      "reset_contract": "sync_rst_high_or_clr",
+      "latency": "0 cyc search / 1 cyc wr",
+      "throughput": "II=1",
+      "param_matrix": [
+        [],
+        [
+          "KEY_W=16",
+          "ADDR_W=3"
+        ]
+      ]
+    },
+    {
+      "name": "open_cdc_handshake",
+      "file": "open_cdc_handshake.v",
+      "domain": "cdc",
+      "deps": [
+        "open_cdc_sync"
+      ],
+      "reset_contract": "symmetric_single_sided_rejoin_or_coordinated",
+      "latency": "~4 dst + ~4 src cyc",
+      "throughput": "closed-loop handshake",
+      "param_matrix": [
+        [],
+        [
+          "DATA_W=64",
+          "STAGES=3"
+        ]
+      ]
+    },
+    {
+      "name": "open_cdc_pulse",
+      "file": "open_cdc_pulse.v",
+      "domain": "cdc",
+      "deps": [
+        "open_cdc_sync"
+      ],
+      "reset_contract": "coordinated_or_idle_rst",
+      "latency": "2..3 dst cyc",
+      "throughput": "1 per >=2 dst cyc",
+      "param_matrix": [
+        []
+      ]
+    },
+    {
+      "name": "open_cdc_sync",
+      "file": "open_cdc_sync.v",
+      "domain": "cdc",
+      "deps": [],
+      "reset_contract": "sync_dst_rst",
+      "latency": "STAGES dst cyc",
+      "throughput": "1/cyc",
+      "param_matrix": [
+        [],
+        [
+          "STAGES=3",
+          "WIDTH=4",
+          "INIT_VAL=1"
+        ]
+      ]
+    },
+    {
+      "name": "open_complex_rot",
+      "file": "open_complex_rot.v",
+      "domain": "compute",
+      "deps": [],
+      "reset_contract": "sync_rst_high",
+      "latency": "2 cyc",
+      "throughput": "II=1",
+      "param_matrix": [
+        [],
+        [
+          "DATA_W=12",
+          "COEF_W=12",
+          "FRAC_BITS=10"
+        ]
+      ]
+    },
+    {
+      "name": "open_cordic",
+      "file": "open_cordic.v",
+      "domain": "compute",
+      "deps": [],
+      "reset_contract": "sync_rst_high",
+      "latency": "ITER+1 cyc",
+      "throughput": "II=1 (0 DSP)",
+      "param_matrix": [
+        [],
+        [
+          "MODE=1",
+          "DATA_W=16",
+          "ANGLE_W=16",
+          "ITER=14"
+        ],
+        [
+          "MODE=0",
+          "DATA_W=12",
+          "ANGLE_W=12",
+          "ITER=10"
+        ],
+        [
+          "MODE=1",
+          "DATA_W=20",
+          "ANGLE_W=20",
+          "ITER=16"
+        ]
+      ]
+    },
+    {
+      "name": "open_crc",
+      "file": "open_crc.v",
+      "domain": "integrity",
+      "deps": [],
+      "reset_contract": "sync_rst_high_or_clr",
+      "latency": "1 cyc",
+      "throughput": "DATA_W bits/cyc",
+      "param_matrix": [
+        [],
+        [
+          "DATA_W=32"
+        ]
+      ]
+    },
+    {
+      "name": "open_credit_ctrl",
+      "file": "open_credit_ctrl.v",
+      "domain": "ctrl_timing",
+      "deps": [],
+      "reset_contract": "sync_rst_high",
+      "latency": "1 cyc flags",
+      "throughput": "II=1 simul alloc+free",
+      "param_matrix": [
+        [],
+        [
+          "MAX_CREDITS=3",
+          "CNT_W=3"
+        ]
+      ]
+    },
+    {
+      "name": "open_ecc_secded",
+      "file": "open_ecc_secded.v",
+      "domain": "integrity",
+      "deps": [],
+      "reset_contract": "combinational",
+      "latency": "0 cyc",
+      "throughput": "II=1",
+      "param_matrix": [
+        []
+      ]
+    },
+    {
+      "name": "open_edge_debounce",
+      "file": "open_edge_debounce.v",
+      "domain": "cdc",
+      "deps": [
+        "open_cdc_sync"
+      ],
+      "reset_contract": "sync_rst_high",
+      "latency": "STAGES+DB_CYCLES+1 cyc",
+      "throughput": "1 sample/cyc",
+      "param_matrix": [
+        [],
+        [
+          "WIDTH=4",
+          "DB_CYCLES=0"
+        ],
+        [
+          "WIDTH=1",
+          "DB_CYCLES=1",
+          "INIT_VAL=1"
+        ],
+        [
+          "WIDTH=8",
+          "STAGES=3",
+          "DB_CYCLES=64"
+        ]
+      ]
+    },
+    {
+      "name": "open_fir_transposed",
+      "file": "open_fir_transposed.v",
+      "domain": "compute",
+      "deps": [],
+      "reset_contract": "sync_rst_high",
+      "latency": "2 cyc",
+      "throughput": "II=1 (1-DSP crit path)",
+      "param_matrix": [
+        [],
+        [
+          "NUM_TAPS=1",
+          "DATA_W=16",
+          "COEF_W=16",
+          "ACC_W=32"
+        ],
+        [
+          "NUM_TAPS=5",
+          "DATA_W=12",
+          "COEF_W=12",
+          "ACC_W=30"
+        ],
+        [
+          "NUM_TAPS=16",
+          "DATA_W=18",
+          "COEF_W=18",
+          "ACC_W=48"
+        ]
+      ]
+    },
+    {
+      "name": "open_fixed_round_sat",
+      "file": "open_fixed_round_sat.v",
+      "domain": "compute",
+      "deps": [],
+      "reset_contract": "combinational",
+      "latency": "0 cyc",
+      "throughput": "II=1",
+      "param_matrix": [
+        [],
+        [
+          "FRAC_DROP=0",
+          "ROUND_MODE=0"
+        ],
+        [
+          "IS_SIGNED=0",
+          "ROUND_MODE=1"
+        ]
+      ]
+    },
+    {
+      "name": "open_fp32_to_bf16",
+      "file": "open_fp32_to_bf16.v",
+      "domain": "compute",
+      "deps": [],
+      "reset_contract": "sync_rst_high",
+      "latency": "1 cyc",
+      "throughput": "II=1",
+      "param_matrix": [
+        []
+      ]
+    },
+    {
+      "name": "open_gearbox",
+      "file": "open_gearbox.v",
+      "domain": "stream_bus",
+      "deps": [],
+      "reset_contract": "sync_rst_high_or_clr",
+      "latency": "1+ cyc",
+      "throughput": "II=1",
+      "param_matrix": [
+        [],
+        [
+          "IN_W=32",
+          "OUT_W=6"
+        ],
+        [
+          "IN_W=64",
+          "OUT_W=66"
+        ]
+      ]
+    },
+    {
+      "name": "open_irq_ctrl",
+      "file": "open_irq_ctrl.v",
+      "domain": "ctrl_timing",
+      "deps": [],
+      "reset_contract": "sync_rst_high",
+      "latency": "1 cyc",
+      "throughput": "registered",
+      "param_matrix": [
+        [],
+        [
+          "NUM_IRQ=1",
+          "ID_W=1"
+        ],
+        [
+          "NUM_IRQ=5",
+          "ID_W=3"
+        ],
+        [
+          "NUM_IRQ=16",
+          "ID_W=4"
+        ]
+      ]
+    },
+    {
+      "name": "open_line_buffer",
+      "file": "open_line_buffer.v",
+      "domain": "memory",
+      "deps": [],
+      "reset_contract": "sync_aresetn",
+      "latency": "2 cyc",
+      "throughput": "II=1",
+      "param_matrix": [
+        [],
+        [
+          "DATA_W=12",
+          "ADDR_W=6"
+        ]
+      ]
+    },
+    {
+      "name": "open_lzc",
+      "file": "open_lzc.v",
+      "domain": "compute",
+      "deps": [],
+      "reset_contract": "combinational",
+      "latency": "0 cyc (O(log W))",
+      "throughput": "II=1",
+      "param_matrix": [
+        [
+          "WIDTH=4",
+          "COUNT_W=2"
+        ],
+        [
+          "WIDTH=8",
+          "COUNT_W=3"
+        ],
+        [],
+        [
+          "WIDTH=64",
+          "COUNT_W=6"
+        ]
+      ]
+    },
+    {
+      "name": "open_mac_pe",
+      "file": "open_mac_pe.v",
+      "domain": "compute",
+      "deps": [],
+      "reset_contract": "sync_rst_high",
+      "latency": "2 cyc MAC / 1 cyc fwd",
+      "throughput": "II=1",
+      "param_matrix": [
+        [],
+        [
+          "A_W=16",
+          "B_W=16",
+          "ACC_W=48",
+          "WEIGHT_STAT=1"
+        ]
+      ]
+    },
+    {
+      "name": "open_pingpong_ctrl",
+      "file": "open_pingpong_ctrl.v",
+      "domain": "memory",
+      "deps": [],
+      "reset_contract": "sync_rst_high",
+      "latency": "0 cyc swap",
+      "throughput": "II=1 bank handoff",
+      "param_matrix": [
+        []
+      ]
+    },
+    {
+      "name": "open_pipe_delay",
+      "file": "open_pipe_delay.v",
+      "domain": "ctrl_timing",
+      "deps": [],
+      "reset_contract": "optional_sync_rst",
+      "latency": "DELAY cyc",
+      "throughput": "II=1",
+      "param_matrix": [
+        [
+          "DELAY=0"
+        ],
+        [],
+        [
+          "DELAY=5",
+          "USE_RST=1"
+        ]
+      ]
+    },
+    {
+      "name": "open_pipelined_div",
+      "file": "open_pipelined_div.v",
+      "domain": "compute",
+      "deps": [],
+      "reset_contract": "sync_rst_high",
+      "latency": "WIDTH (+2 if signed)",
+      "throughput": "II=1",
+      "param_matrix": [
+        [],
+        [
+          "WIDTH=8",
+          "IS_SIGNED=0"
+        ],
+        [
+          "WIDTH=32",
+          "IS_SIGNED=1"
+        ]
+      ]
+    },
+    {
+      "name": "open_prng_xoshiro",
+      "file": "open_prng_xoshiro.v",
+      "domain": "compute",
+      "deps": [],
+      "reset_contract": "sync_rst_high",
+      "latency": "1 cyc",
+      "throughput": "32 bits/cyc",
+      "param_matrix": [
+        []
+      ]
+    },
+    {
+      "name": "open_pwl_lut",
+      "file": "open_pwl_lut.v",
+      "domain": "compute",
+      "deps": [],
+      "reset_contract": "sync_rst_high",
+      "latency": "3 cyc",
+      "throughput": "II=1",
+      "param_matrix": [
+        [],
+        [
+          "IN_W=12",
+          "SEG_BITS=4",
+          "SLOPE_SHIFT=8"
+        ]
+      ]
+    },
+    {
+      "name": "open_rate_gen",
+      "file": "open_rate_gen.v",
+      "domain": "ctrl_timing",
+      "deps": [],
+      "reset_contract": "sync_rst_high_or_clr",
+      "latency": "1 cyc",
+      "throughput": "fractional strobe",
+      "param_matrix": [
+        [],
+        [
+          "ACC_W=16"
+        ]
+      ]
+    },
+    {
+      "name": "open_reduce_tree",
+      "file": "open_reduce_tree.v",
+      "domain": "compute",
+      "deps": [],
+      "reset_contract": "sync_rst_high",
+      "latency": "log2(N) cyc",
+      "throughput": "II=1",
+      "param_matrix": [
+        [],
+        [
+          "N_LANES=4",
+          "OP=1",
+          "OUT_W=16",
+          "IDX_W=2"
+        ],
+        [
+          "N_LANES=2",
+          "OP=2",
+          "OUT_W=16",
+          "IDX_W=1",
+          "IS_SIGNED=0"
+        ]
+      ]
+    },
+    {
+      "name": "open_reorder_buf",
+      "file": "open_reorder_buf.v",
+      "domain": "memory",
+      "deps": [],
+      "reset_contract": "sync_rst_high",
+      "latency": "1 cyc retire",
+      "throughput": "II=1",
+      "param_matrix": [
+        [],
+        [
+          "DATA_W=64",
+          "TAG_W=3"
+        ]
+      ]
+    },
+    {
+      "name": "open_rr_arbiter",
+      "file": "open_rr_arbiter.v",
+      "domain": "stream_bus",
+      "deps": [],
+      "reset_contract": "sync_rst_high",
+      "latency": "1 cyc grant",
+      "throughput": "1 grant/cyc",
+      "param_matrix": [
+        [
+          "PORTS=1"
+        ],
+        [
+          "PORTS=3"
+        ],
+        [],
+        [
+          "PORTS=8"
+        ]
+      ]
+    },
+    {
+      "name": "open_rst_sync",
+      "file": "open_rst_sync.v",
+      "domain": "cdc",
+      "deps": [],
+      "reset_contract": "async_assert_sync_deassert",
+      "latency": "STAGES cyc deassert",
+      "throughput": "N/A",
+      "param_matrix": [
+        [],
+        [
+          "STAGES=3"
+        ]
+      ]
+    },
+    {
+      "name": "open_sdp_ram",
+      "file": "open_sdp_ram.v",
+      "domain": "memory",
+      "deps": [],
+      "reset_contract": "no_rst_required",
+      "latency": "1 or 2 cyc",
+      "throughput": "II=1",
+      "param_matrix": [
+        [],
+        [
+          "DATA_W=16",
+          "ADDR_W=4",
+          "USE_OUT_REG=1"
+        ]
+      ]
+    },
+    {
+      "name": "open_skid_buffer",
+      "file": "open_skid_buffer.v",
+      "domain": "stream_bus",
+      "deps": [],
+      "reset_contract": "sync_rst_high",
+      "latency": "1 cyc",
+      "throughput": "II=1",
+      "param_matrix": [
+        [],
+        [
+          "DATA_W=8"
+        ],
+        [
+          "DATA_W=128"
+        ]
+      ]
+    },
+    {
+      "name": "open_stream_accum",
+      "file": "open_stream_accum.v",
+      "domain": "compute",
+      "deps": [],
+      "reset_contract": "sync_rst_high",
+      "latency": "1 cyc post-last",
+      "throughput": "II=1",
+      "param_matrix": [
+        [],
+        [
+          "OP=1",
+          "ACC_W=16"
+        ],
+        [
+          "OP=2",
+          "IS_SIGNED=0"
+        ]
+      ]
+    },
+    {
+      "name": "open_subbyte_unpack",
+      "file": "open_subbyte_unpack.v",
+      "domain": "compute",
+      "deps": [],
+      "reset_contract": "sync_rst_high",
+      "latency": "2 cyc",
+      "throughput": "II=1",
+      "param_matrix": [
+        [],
+        [
+          "IN_W=32",
+          "ELEM_W=2",
+          "IS_SIGNED=1"
+        ],
+        [
+          "IN_W=64",
+          "ELEM_W=8",
+          "OUT_W=12"
+        ]
+      ]
+    },
+    {
+      "name": "open_sync_fifo",
+      "file": "open_sync_fifo.v",
+      "domain": "memory",
+      "deps": [],
+      "reset_contract": "sync_rst_high",
+      "latency": "1 cyc (std) / 0 cyc (FWFT)",
+      "throughput": "II=1",
+      "param_matrix": [
+        [],
+        [
+          "ADDR_W=4",
+          "FWFT=0"
+        ],
+        [
+          "ADDR_W=3",
+          "FWFT=1"
+        ]
+      ]
+    },
+    {
+      "name": "open_tdp_ram",
+      "file": "open_tdp_ram.v",
+      "domain": "memory",
+      "deps": [],
+      "reset_contract": "no_rst_required",
+      "latency": "1 or 2 cyc",
+      "throughput": "II=1 dual-port",
+      "param_matrix": [
+        [],
+        [
+          "NUM_COL=8",
+          "COL_W=8",
+          "ADDR_W=4",
+          "OUT_REG=1"
+        ]
+      ]
+    },
+    {
+      "name": "open_tile_transpose",
+      "file": "open_tile_transpose.v",
+      "domain": "compute",
+      "deps": [
+        "open_pingpong_ctrl"
+      ],
+      "reset_contract": "sync_rst_high",
+      "latency": "N*N + 1 cyc",
+      "throughput": "II=1",
+      "param_matrix": [
+        [],
+        [
+          "N_LOG2=3",
+          "DATA_W=8"
+        ]
+      ]
+    },
+    {
+      "name": "open_timeout_guard",
+      "file": "open_timeout_guard.v",
+      "domain": "ctrl_timing",
+      "deps": [],
+      "reset_contract": "sync_rst_high",
+      "latency": "limit_i cyc",
+      "throughput": "registered",
+      "param_matrix": [
+        [],
+        [
+          "CNT_W=8"
+        ]
+      ]
+    },
+    {
+      "name": "open_topk_select",
+      "file": "open_topk_select.v",
+      "domain": "compute",
+      "deps": [],
+      "reset_contract": "sync_rst_high",
+      "latency": "1 cyc post-last",
+      "throughput": "II=1",
+      "param_matrix": [
+        [],
+        [
+          "K=2",
+          "IS_SIGNED=0"
+        ],
+        [
+          "K=5",
+          "DATA_W=24"
+        ]
+      ]
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "module": "open_example_ctrl_fsm",
+  "clock": "clk",
+  "reset": "rst",
+  "reset_active_low": false,
+  "encoding": "onehot",
+  "states": ["IDLE", "FETCH", "EXEC", "DRAIN", "ERR"],
+  "reset_state": "IDLE",
+  "watchdog_states": ["FETCH", "DRAIN"],
+  "inputs": [
+    {"name": "start_i", "width": 1},
+    {"name": "fetch_done_i", "width": 1},
+    {"name": "exec_done_i", "width": 1},
+    {"name": "drain_done_i", "width": 1},
+    {"name": "bus_err_i", "width": 1},
+    {"name": "err_clr_i", "width": 1}
+  ],
+  "outputs": [
+    {
+      "name": "fetch_en_o",
+      "width": 1,
+      "reset": "1'b0",
+      "default": "1'b0",
+      "by_state": {"FETCH": "1'b1"}
+    },
+    {
+      "name": "exec_en_o",
+      "width": 1,
+      "reset": "1'b0",
+      "default": "1'b0",
+      "by_state": {"EXEC": "1'b1"}
+    },
+    {
+      "name": "busy_o",
+      "width": 1,
+      "reset": "1'b0",
+      "default": "1'b1",
+      "by_state": {"IDLE": "1'b0"}
+    },
+    {
+      "name": "err_flag_o",
+      "width": 1,
+      "reset": "1'b0",
+      "default": "1'b0",
+      "by_state": {"ERR": "1'b1"}
+    }
+  ],
+  "transitions": [
+    {"from": "IDLE",  "to": "FETCH", "cond": "start_i"},
+    {"from": "FETCH", "to": "ERR",   "cond": "bus_err_i"},
+    {"from": "FETCH", "to": "EXEC",  "cond": "fetch_done_i"},
+    {"from": "EXEC",  "to": "DRAIN", "cond": "exec_done_i"},
+    {"from": "DRAIN", "to": "ERR",   "cond": "bus_err_i"},
+    {"from": "DRAIN", "to": "IDLE",  "cond": "drain_done_i"},
+    {"from": "ERR",   "to": "IDLE",  "cond": "err_clr_i"}
+  ]
+}

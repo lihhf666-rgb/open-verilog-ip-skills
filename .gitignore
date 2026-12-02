@@ -1,0 +1,45 @@
+# Vivado / EDA generated artifacts
+*.jou
+*.log
+*.pb
+*.str
+*.wdb
+*.wcfg
+*.dcp
+*.bit
+*.bin
+*.xsa
+*.hdf
+*.rpt
+.Xil/
+vivado_*/
+xsim.dir/
+*.cache/
+*.hw/
+*.ip_user_files/
+*.runs/
+*.sim/
+*.srcs/
+
+# Verilator / Icarus Verilog / C++ build artifacts
+obj_*/
+build/
+*.vvp
+*.vcd
+*.fst
+*.o
+*.a
+*.so
+*.exe
+*.d
+
+# Python / OS / IDE
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
