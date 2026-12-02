@@ -1,4 +1,4 @@
-# OpenXIP-Skills 1.0
+# Open-Verilog-IP-Skills 1.0
 
 This release contains eight FPGA engineering skills, 56 reusable Verilog-2001
 primitives, a machine-readable module manifest, and seven CLI tools.

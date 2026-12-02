@@ -1,4 +1,4 @@
-# OpenXIP-Skills Architecture
+# Open-Verilog-IP-Skills Architecture
 
 ## 1. 8-Skill Closed-Loop FPGA Orchestration
 
