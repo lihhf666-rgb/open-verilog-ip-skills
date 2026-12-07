@@ -1,0 +1,16 @@
+{
+  "name": "open-verilog-ip-skills",
+  "description": "Open-source pure Verilog-2001 FPGA/ASIC RTL engineering skills, 60 manifested primitives, and automated verification gates.",
+  "owner": {
+    "name": "lihhf666-rgb",
+    "url": "https://github.com/lihhf666-rgb"
+  },
+  "plugins": [
+    {
+      "name": "open-verilog-ip-skills",
+      "description": "8 modular FPGA/ASIC Verilog-2001 engineering skills, 60 reusable RTL primitives, and Verilator/ModelSim/Vivado verification scripts.",
+      "version": "1.1.0",
+      "source": "./"
+    }
+  ]
+}

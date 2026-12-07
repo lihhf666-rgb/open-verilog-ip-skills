@@ -1,0 +1,26 @@
+{
+  "name": "open-verilog-ip-skills",
+  "version": "1.1.0",
+  "description": "Pure Verilog-2001 FPGA/ASIC RTL engineering skills, 60 manifested reusable primitives, Verilog-2001/IC timing-strict coding standard, and Verilator/ModelSim/Vivado CLI verification gates.",
+  "author": {
+    "name": "lihhf666-rgb",
+    "url": "https://github.com/lihhf666-rgb"
+  },
+  "homepage": "https://github.com/lihhf666-rgb/open-verilog-ip-skills",
+  "repository": "https://github.com/lihhf666-rgb/open-verilog-ip-skills",
+  "license": "MIT",
+  "keywords": [
+    "fpga",
+    "verilog",
+    "verilog-2001",
+    "rtl",
+    "asic",
+    "vivado",
+    "verilator",
+    "modelsim",
+    "axi",
+    "axi-stream",
+    "cdc",
+    "fsm"
+  ]
+}

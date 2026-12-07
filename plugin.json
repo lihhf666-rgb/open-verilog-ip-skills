@@ -1,0 +1,13 @@
+{
+  "name": "open-verilog-ip-skills",
+  "displayName": "Open Verilog IP Skills",
+  "version": "1.1.0",
+  "description": "Pure Verilog-2001 FPGA/ASIC RTL engineering skills, 60 manifested primitives, strict 7-step SOP, and Verilator/ModelSim/Vivado CLI verification gates.",
+  "homepage": "https://github.com/lihhf666-rgb/open-verilog-ip-skills",
+  "repository": "https://github.com/lihhf666-rgb/open-verilog-ip-skills.git",
+  "suggestedPrompts": [
+    "Design a pure Verilog-2001 AXI-Stream module reusing rtl/common primitives and pass Lint + Verilator + ModelSim gates",
+    "Audit and fix Vivado post-route WNS timing and CDC bus-skew violations on my FPGA RTL",
+    "Review my Verilog-2001 RTL against docs/CODING_STANDARD.md and optimize PPA atomically"
+  ]
+}

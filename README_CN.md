@@ -66,7 +66,29 @@ open-verilog-ip-skills/
 * **仿真与静态检查**（Linux / macOS，或 Windows 下的 WSL）：安装 `verilator`、`iverilog`、`g++`、`make`、`python3`（可选安装 `yosys` 及 ModelSim/Questa，加入 `PATH` 或设置 `MODELSIM_BIN`）。Windows 多 WSL 发行版环境建议设置 `WSL_DISTRO`（如 `$env:WSL_DISTRO="Ubuntu-22.04"`）。
 * **综合与实现（可选）**：安装 Vivado 并将其 `bin` 目录加入 `PATH`，或显式设置 `VIVADO_BIN`。
 
-### 2. 安装到你的工程中（遵循 MIT 许可要求保留 `LICENSE`）
+### 2. 一键安装到 AI 编程助手（推荐）
+
+**跨平台通用 CLI（`skills.sh` — 支持 Antigravity、Claude Code、Codex、Cursor、Windsurf 等）**：
+```bash
+# 预览全部 8 个 Skill
+npx skills add lihhf666-rgb/open-verilog-ip-skills --list
+
+# 一键安装全部 8 个 Skill
+npx skills add lihhf666-rgb/open-verilog-ip-skills
+```
+
+**Claude Code 插件市场一键订阅**：
+```bash
+/plugin marketplace add lihhf666-rgb/open-verilog-ip-skills
+/plugin install open-verilog-ip-skills@open-verilog-ip-skills
+```
+
+**GitHub CLI（`gh skill`）**：
+```bash
+gh skill install lihhf666-rgb/open-verilog-ip-skills
+```
+
+### 3. 手动安装到你的工程中（遵循 MIT 许可要求保留 `LICENSE`）
 
 **Linux / macOS (bash)**：
 ```bash

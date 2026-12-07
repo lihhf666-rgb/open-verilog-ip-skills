@@ -68,7 +68,29 @@ open-verilog-ip-skills/
 * **Simulation & Lint** (Linux / macOS, or Windows with WSL): install `verilator`, `iverilog`, `g++`, `make`, `python3` (optionally `yosys` and ModelSim/Questa via `PATH` or `MODELSIM_BIN`). On Windows with multiple WSL distros, set `WSL_DISTRO` (e.g., `$env:WSL_DISTRO="Ubuntu-22.04"`).
 * **Synthesis & Implementation (Optional)**: install Xilinx/AMD Vivado and add its `bin` directory to `PATH`, or set `VIVADO_BIN`.
 
-### 2. Install Into Your Repository (Preserving MIT `LICENSE`)
+### 2. One-Click Install (Recommended for AI Agents)
+
+**Cross-Agent CLI (`skills.sh` — works with Claude Code, Codex, Cursor, Antigravity, Windsurf, etc.)**:
+```bash
+# List all 8 bundled skills
+npx skills add lihhf666-rgb/open-verilog-ip-skills --list
+
+# One-click install all 8 skills into your AI agent
+npx skills add lihhf666-rgb/open-verilog-ip-skills
+```
+
+**Claude Code Plugin Marketplace**:
+```bash
+/plugin marketplace add lihhf666-rgb/open-verilog-ip-skills
+/plugin install open-verilog-ip-skills@open-verilog-ip-skills
+```
+
+**GitHub CLI (`gh skill`)**:
+```bash
+gh skill install lihhf666-rgb/open-verilog-ip-skills
+```
+
+### 3. Manual Install Into Your Repository (Preserving MIT `LICENSE`)
 
 **Linux / macOS (bash)**:
 ```bash
