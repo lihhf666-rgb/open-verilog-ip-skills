@@ -4,24 +4,26 @@
 
 ```mermaid
 flowchart TD
-    U["User FPGA / Accelerator IP Task"] --> R["ic-workflow-router (Orchestrator)"]
-    R --> S1["Step 1: Spec Freeze + FSM Graph/Guard Check (fsm_lint_gen.py)"]
-    S1 --> S2["Step 2: Pure Verilog-2001 RTL + 56 rtl/common Primitives (manifest.json)"]
-    S2 --> G1{"Gate 1: lint_v2001.py + manifest_tool.py + fsm_lint_gen.py audit-rtl"}
-    G1 -- "FAIL" --> V["ic-verilog-style / ic-fsm-design (On-Demand)"] --> S2
-    G1 -- "PASS" --> G2{"Gate 2: run_verilator_cpp.py (--coverage + result.json)"}
-    G2 -- "Errors > 0" --> D["ic-sim-debug (On-Demand)"] --> S2
-    G2 -- "Errors = 0" --> G3["Gate 3: run_ooc_synth.py (--impl + --signoff + result.json)"]
+    U["User FPGA / Accelerator IP Task"] --> R["ic-workflow-router (7-Stage Orchestrator)"]
+    R --> S0["Gate 0: Device/IP Pre-Flight + Spec Freeze + Negative Cases + FSM Graph Check"]
+    S0 --> S1["Step 1: Area/Logic-Level Budget + Pure Verilog-2001 RTL (60 rtl/common Primitives)"]
+    S1 --> G1{"Gate 1: lint_v2001.py + manifest_tool.py + fsm_lint_gen.py audit-rtl"}
+    G1 -- "FAIL" --> V["ic-verilog-style / ic-fsm-design (On-Demand)"] --> S1
+    G1 -- "PASS" --> G2A{"Gate 2A (2-State): run_verilator_cpp.py (Coverage >= 80% + E2E Throughput)"}
+    G2A -- "Errors > 0" --> D["ic-sim-debug (On-Demand)"] --> S1
+    G2A -- "PASS" --> G2B{"Gate 2B (4-State): run_modelsim.py (Active X-Inject + Idle RAM Gate + Mid-Reset)"}
+    G2B -- "X / Mismatch" --> D
+    G2B -- "PASS" --> G3["Gate 3: run_ooc_synth.py (--impl + --signoff + CDC + Bus-Skew)"]
     G3 --> O{"PPA Optimization Needed?"}
-    O -- "Yes (Max 5 Rounds)" --> OPT["ic-ip-optimize / ic-timing-cdc (1 Atomic Edit)"] --> G1
-    O -- "Target Met" --> DONE["Deliver Verified RTL + filelist.f + Post-Route Sign-Off Table"]
+    O -- "Yes (Max 3 Local / Refactor)" --> OPT["ic-ip-optimize / ic-timing-cdc (1 Atomic Edit)"] --> G1
+    O -- "Target Met" --> DONE["Deliver build/<ip>/signoff/ (RTL + filelist.f + SHA-256 + Sweep PPA Table)"]
 ```
 
 ---
 
-## 2. Composable FPGA Primitive Library (`rtl/common/` — 56 Modules + `manifest.json`, 6 Domains)
+## 2. Composable FPGA Primitive Library (`rtl/common/` — 60 Modules + `manifest.json`, 6 Domains)
 
-All 56 primitives carry unified `SPDX-License-Identifier: MIT` headers, machine-readable metadata (`rtl/common/manifest.json` with dependencies, reset contract, latency, throughput, and parameter sweep matrix), and pass Verilator + Icarus Verilog dual lint across the parameter matrix.
+All 60 primitives carry unified `SPDX-License-Identifier: MIT` headers, machine-readable metadata (`rtl/common/manifest.json` with dependencies, reset contract, latency, throughput, and parameter sweep matrix), and pass Verilator + Icarus Verilog dual lint across the parameter matrix.
 
 ### Domain 1 — CDC, Reset & Board I/O (5)
 | Module | Function | Key Characteristics |
@@ -32,20 +34,22 @@ All 56 primitives carry unified `SPDX-License-Identifier: MIT` headers, machine-
 | `open_cdc_handshake.v` | 4-phase Req/Ack multi-bit bus CDC | Zero BRAM, symmetric single-sided reset flush/rejoin, full Valid-Ready |
 | `open_edge_debounce.v` | Sync glitch debouncer & edge detect | Composes `open_cdc_sync`, configurable `DB_CYCLES` (`0` = bypass) |
 
-### Domain 2 — Memory, FIFO, Associative Cache & Reorder (9)
+### Domain 2 — Memory, FIFO, Associative Cache & Reorder (11)
 | Module | Function | Key Characteristics |
 | :--- | :--- | :--- |
 | `open_sdp_ram.v` | Simple dual-port synchronous RAM | Configurable `RAM_STYLE`, optional `USE_OUT_REG` |
 | `open_tdp_ram.v` | True dual-port byte-enable RAM | Per-column write enables, `RAM_STYLE`, optional `OUT_REG` |
 | `open_sync_fifo.v` | Single-clock synchronous FIFO | Lookahead registered full/empty, Standard/FWFT, auto `AF_THRESH` |
-| `open_async_fifo.v` | Gray-code asynchronous CDC FIFO | Composes `open_cdc_sync` + `open_sdp_ram` |
+| `open_async_fifo.v` | Gray-code asynchronous CDC FIFO | Composes `open_cdc_sync` + `open_sdp_ram`, configurable `RAM_STYLE` |
+| `open_axis_fifo.v` | Single-clock cut-through AXI4-Stream FIFO | Full sideband (`TDATA/TKEEP/TLAST/TUSER`), FWFT II=1 (`open_sync_fifo`) |
+| `open_axis_async_fifo.v` | Dual-clock cut-through AXI4-Stream CDC FIFO | Full sideband, 2-stage FWFT output prefetch, II=1 (`open_async_fifo`) |
 | `open_axis_pkt_fifo.v` | Store-and-forward AXI-Stream frame FIFO | Composes `open_sdp_ram` (BRAM), atomic error/overflow rollback |
 | `open_line_buffer.v` | UG934 video 3x3 line buffer | 2 BRAM line stores + top/left border replication + backpressure |
 | `open_pingpong_ctrl.v` | Dual-bank ping-pong controller | Zero-bubble atomic bank handoff for DMA/compute overlap |
 | `open_reorder_buf.v` | Out-of-order completion ROB | Sequential tag alloc, OoO completion write, in-order II=1 drain |
 | `open_cam.v` | Parallel associative CAM | Single-cycle parallel key match, lowest-index & bitmap output |
 
-### Domain 3 — Stream, Bus & Protocol Algebra (18)
+### Domain 3 — Stream, Bus & Protocol Algebra (20)
 | Module | Function | Key Characteristics |
 | :--- | :--- | :--- |
 | `open_skid_buffer.v` | 2-entry AXI-Stream register slice | Zero comb paths on both valid/data and ready, II=1 |
@@ -53,7 +57,7 @@ All 56 primitives carry unified `SPDX-License-Identifier: MIT` headers, machine-
 | `open_axis_fork.v` | 1-to-N AXI-Stream broadcast/fork | Per-branch acceptance mask, zero duplicates, zero deadlock |
 | `open_axis_mux.v` | N-to-1 packet-atomic AXI-Stream mux | Composes `open_rr_arbiter`, packet lock + stale-grant release |
 | `open_axis_demux.v` | 1-to-N packet-atomic AXI-Stream demux | Unicast routing + `INVALID_POLICY` (`DROP`/`ROUTE_0`/`STALL`) |
-| `open_axis_switch.v` | Parameterized M×N AXI-Stream switch | Full sideband, packet RR + stale-grant release, `INVALID_POLICY`, skid |
+| `open_axis_switch.v` | Parameterized M×N AXI-Stream switch | Full sideband, packet RR + stale-grant release, `INVALID_POLICY`, `IN_REG`/`OUT_REG` skid |
 | `open_axis_dwidth_conv.v` | Integer-ratio AXI-Stream width conv | Reset-free datapath, zero-mux shift downsizer + `clog2` upsizer |
 | `open_axis_keep_pack.v` | AXI-Stream `TKEEP` compactor & aligner | Sparse `TKEEP` packing, start byte offset, cross-beat tail flush |
 | `open_gearbox.v` | Arbitrary non-integer bit gearbox | Registered lookahead `s_ready`/`m_valid` (e.g. 10/12↔32, 6↔32, 64↔66) |
@@ -62,6 +66,8 @@ All 56 primitives carry unified `SPDX-License-Identifier: MIT` headers, machine-
 | `open_rr_arbiter.v` | Parameterized round-robin arbiter | O(N) mask-based isolate-LSB, supports `PORTS >= 1` |
 | `open_axil_csr.v` | AXI4-Lite slave CSR bridge | Handles AW-first, W-first, or simultaneous writes |
 | `open_axil_demux.v` | 1-to-N AXI4-Lite address decoder | Independent R/W FSMs, any AW/W order, clean `DECERR` on unmapped |
+| `open_axil_mux.v` | N-to-1 AXI4-Lite multi-master arbiter | Independent R/W RR arbitration (`open_rr_arbiter`), any AW/W order |
+| `open_axil_reg_slice.v` | 5-channel AXI4-Lite register slice | Composes 5× `open_skid_buffer` (`AW/W/B/AR/R`) with per-channel bypass |
 | `open_axi_burst_gen.v` | AXI4 4KB burst splitter | Carry-safe `REM_W` (`0xFFFFFF` safe) + parallel `lim_cfg` (7 lvls) |
 | `open_axi_wr_engine.v` | AXI4 Write Transaction Engine | Decoupled `AW`/`W`/`B`, exact `WLAST`, credit drain (`burst_gen`+`fifo`+`credit`) |
 | `open_axi_rd_engine.v` | AXI4 Read Transaction Engine | Decoupled `AR`/`R`, exact final `TLAST`, `RRESP` error latch |

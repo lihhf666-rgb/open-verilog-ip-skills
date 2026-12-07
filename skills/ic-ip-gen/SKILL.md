@@ -21,6 +21,11 @@ description: >-
     * **精确延迟公式**：`Total Latency = 1 (join2) + N (core pipe stages) + 1 (skid) = N + 2` 拍！
   * 仅在从零设计陌生类别 IP 时才按需翻阅 [ip-taxonomy-and-oss-refs.md](./references/ip-taxonomy-and-oss-refs.md)，**不要为了读参考文档耽误编码**。
 
+* **冻结三种比较目标（严禁混为一谈）**：
+  1. **规格一致（Spec Compliance）**：以公开手册与在线协议检查器（`open_axi_checker`/`open_axis_checker`）为准；
+  2. **事务等价（Transaction Equivalence）**：以完整包/突发/矩阵为单位对比独立 Scoreboard，允许合法的内部流水深度差异；
+  3. **逐拍等价（Cycle-Accurate）**：仅在明确要求精确替换 `.xci` 延迟时启用；厂商黑盒记录必须绑定 **Vivado 版本 + 器件型号 + `.xci` 参数**；若厂商黑盒行为与公开协议冲突，归档原始握手波形，以独立规格评分器仲裁。
+
 ---
 
 ## 二、模式 A：Xilinx `.xci` 净室替代闭环
@@ -35,15 +40,18 @@ description: >-
          ├── 通用参数化核心核：`rtl/open_<ip_type>.v`（可跨工程复用、支持 ASIC/国产 FPGA 综合）
          └── 精确兼容壳模块：`rtl/<Component_Name>.v`（严格匹配 `.xci` 端口名与参数）
    │
-[STEP 4] 门禁 1（Lint）：调用 `ic-verilog-style` 通过 Verilator `-Wall -Werror`
+[STEP 4] 门禁 1（Lint）：调用 `ic-verilog-style` 通过 Verilator + iverilog 双工具 `0 warnings` 与 `fsm_lint_gen.py audit-rtl`
    │
-[STEP 5] 门禁 2（逐拍等价验证，Max Loops = 5）：
-         ├── 生成共享随机激励 `sim/stim.hex`（覆盖空/满/边界/反压/中途复位）
+[STEP 5] 门禁 2A（Verilator 逐拍等价 + 覆盖率，Max Loops = 5）：
+         ├── 生成共享随机激励 `sim/stim.hex`（覆盖空/满/零长/极值/反压/中途复位）
          ├── 调用 `ic-xilinx-vivado`（模式 4）跑官方 `.xci` 录 `sim/golden_xsim.log`
-         ├── 调用 `ic-sim-debug` 跑开源替代核（Verilator C++）逐拍比对 `golden_xsim.log`
-         └── 有差异 ──▶ 定位首个错拍 `T_err` 修正替代核 ──▶ 回到 [STEP 4]；零差异 ──▶ 进入 [STEP 6]
+         ├── 调用 `ic-sim-debug` 跑开源替代核（Verilator C++ `--coverage`）逐拍比对 `golden_xsim.log`
+         └── 有差异 ──▶ 定位首个错拍 `T_err` 修正替代核 ──▶ 回到 [STEP 4]；零差异 ──▶ 进入 [STEP 5B]
    │
-[STEP 6] 门禁 3（PPA 对比）：调用 `ic-xilinx-vivado`（模式 2）分别记录官方 IP 与开源替代 IP 的 LUT/FF/BRAM/DSP/WNS 对比表
+[STEP 5B] 门禁 2B（ModelSim 四态 `X/Z` 验毒）：
+         └── 运行 `run_modelsim.py`（`-vlog01compat -lint`），在空闲/复位拍主动注 `X` 并执行活动态中途硬复位，确保 `X_Violations=0`、`Mismatches=0`
+   │
+[STEP 6] 门禁 3（PPA 对比）：调用 `ic-xilinx-vivado`（模式 2 + `--impl`）分别记录官方 IP 与开源替代 IP 的 LUT/FF/BRAM/DSP/WNS/WHS 扫频对比表
 ```
 
 ### 高频 Xilinx IP 净室实现必查核对表（防漏关键特性）
@@ -66,27 +74,28 @@ description: >-
 **强制规则：需求未冻结成规格表前，严禁开始写一行 `.v` 代码！**
 
 ```text
-[STEP 1] 产出规格冻结表 `docs/<ip>_spec.md`（必须写清以下 6 项，缺一项先向用户确认或给出明确默认值）：
+[STEP 1] 产出规格冻结表 `docs/<ip>_spec.md`（必须写清以下 7 项，缺一项先向用户确认或给出明确默认值）：
          1. 功能描述与数学公式 / 数据流框图
-         2. 参数表（位宽、深度、并行度、默认值）
+         2. 参数表（位宽、深度、并行度、默认值与参数扫测边界）
          3. 完整端口清单（端口名、方向、位宽、所属时钟域、协议）
-         4. 延迟与吞吐指标（Latency 拍数、II 间隔、目标主频 Fmax）
-         5. 复位策略与异常/边界处理（如溢出饱和 vs 截断、零长度包）
-         6. Golden Model 定义（用于自动化比对的 C++ 或 Python 参考公式）
+         4. 延迟与吞吐指标（Latency 拍数、II 间隔、端到端有效吞吐、目标主频 Fmax）
+         5. 复位策略与负向/对抗边界契约（零长度/全零包、有符号极值 `-2^(W-1)` 取反与饱和、非法地址/除零拒收、活动态中途复位）
+         6. 集成前资源与逻辑级数预算（≥200 MHz 时跨模块胶水逻辑 ≤ 3 级、BRAM 开启输出寄存）
+         7. Golden Model 定义（用于自动化比对的 C++ 或 Python 参考公式）
    │
 [STEP 2] 若模块超过 300 行，拆分为顶层 + 2~4 个单一职责子模块（如 `ctrl_fsm` + `dma` + `datapath`）
    │
-[STEP 3] 依次调用 `ic-fsm-design`（控制面）与 `ic-verilog-style`（编码 + Lint 0 告警）
+[STEP 3] 依次调用 `ic-fsm-design`（控制面）与 `ic-verilog-style`（编码 + 双工具 Lint 0 告警）
    │
-[STEP 4] 调用 `ic-sim-debug` 编写带 Golden Model 的 Verilator C++/Cocotb 测试台并跑通 `Errors: 0`
+[STEP 4] Gate 2A + 2B：调用 `ic-sim-debug` 依次通过 Verilator C++（`--coverage`、`Errors=0`）与 ModelSim 四态验毒（`X_Violations=0`、中途复位恢复）
    │
-[STEP 5] 调用 `ic-xilinx-vivado`（模式 2）跑 OOC 综合，确认 0 Error、0 Latch 并输出基线 PPA 表
+[STEP 5] Gate 3：调用 `ic-xilinx-vivado` 跑 OOC 布线签核（`--impl --signoff`），确认 `WNS/WHS >= 0`、0 Latch、0 CDC Critical 并输出基线 PPA 表
 ```
 
 ---
 
 ## 四、强制退出自检清单
-- [ ] 已产出完整的 `docs/<ip>_spec.md`（模式 A 额外包含 `docs/<ip>_xci_params.md`）
+- [ ] 已产出完整的 `docs/<ip>_spec.md`（含负向/极值对抗用例；模式 A 额外包含 `docs/<ip>_xci_params.md`）
 - [ ] 核心代码 100% 为纯 Verilog-2001，零加密/私有原语强依赖（可跨平台综合）
-- [ ] 已通过 `ic-verilog-style`（Lint=0）、`ic-sim-debug`（Errors=0）、`ic-xilinx-vivado`（0 Latch）三道门禁
-- [ ] 若为 `.xci` 替代模式，已产出与 Vivado `xsim` 的**逐拍等价报告 + 仿真加速比 + PPA 对比表**
+- [ ] 已依次通过 `ic-verilog-style`（双工具 Lint=0）、`ic-sim-debug`（Verilator 覆盖率 + ModelSim 四态 `X_Violations=0`）、`ic-xilinx-vivado`（Post-Route `WNS/WHS >= 0`、0 Latch）全部门禁
+- [ ] 若为 `.xci` 替代模式，已产出与 Vivado `xsim` 的**逐拍等价报告 + 仿真加速比 + 扫频 PPA 对比表**

@@ -1,56 +1,57 @@
 ---
 name: ic-verilog-style
 description: >-
-  纯 Verilog-2001 (.v) 代码规范编写、代码审查与 Verilator + Icarus Verilog 双工具 Lint 门禁 Skill。
-  当需要新建纯 Verilog-2001 RTL 文件、修改已有 .v 代码、修复综合/仿真语法与位宽告警、或进行 RTL 代码质量审查时使用本 skill。
+  纯 Verilog-2001 (.v) 权威代码规范编写、代码审查、Verilator + Icarus Verilog 双工具 Lint 门禁、manifest 参数矩阵与发布卫生检查 Skill。
+  当需要新建纯 Verilog-2001 RTL 文件、修改已有 .v 代码、修复综合/仿真语法与位宽告警、或进行 RTL 代码质量与时序友好性审查时使用本 skill。
 ---
 
 # 纯 Verilog-2001 代码规范与 Lint 门禁（`ic-verilog-style`）
 
-## 一、定位与边界
-* **只负责**：保证 `.v` 文件 100% 符合纯 **IEEE 1364-2001** 语法、无 Latch、无多驱动、无位宽/有符号隐蔽 Bug，并通过 Verilator 与 Icarus Verilog 静态门禁。
-* **不负责**：复杂状态机设计（交给 `ic-fsm-design`）、时序违例优化（交给 `ic-timing-cdc`）、动态波形排错（交给 `ic-sim-debug`）。
-* **一键双工具 Lint 门禁（支持 `--params` 参数扫测与可选 `--yosys` 通用综合检查）**：
+## 一、定位与权威基准
+* **核心目标**：让任意能力的 Agent 在 **1–2 轮内** 一次写出 **0 Lint 警告、ModelSim 4 态 0 `X`、Vivado 高主频友好** 的纯 IEEE 1364-2001 RTL。
+* **权威标准全文**：详见 [docs/CODING_STANDARD.md](../../../docs/CODING_STANDARD.md)（综合 IEEE 1364-2001、Clifford Cummings SNUG 论文、Xilinx UG901/UG949、Sutherland *Verilog Gotchas*、RMM 与 AMBA AXI4 规范）；完整避坑示例见 [verilog-2001-coding-guide.md](./references/verilog-2001-coding-guide.md)，新建模板见 [module_template.v](./resources/module_template.v)。
+* **优先复用**：通用底层模块一律查阅 `rtl/common/manifest.json`（60 个原语），禁止重复手写。
+
+---
+
+## 二、编写 `.v` 的 12 条刚性红线（写代码时逐条遵守）
+
+1. **头尾保护（S01）**：首两行固定 `` `timescale 1ns / 1ps `` + `` `default_nettype none ``，末行固定 `` `default_nettype wire ``。
+2. **纯 Verilog-2001（S02）**：ANSI 端口显式写 `input wire` / `output wire` / `output reg`；**禁用全部 SystemVerilog 语法**（`logic`、`always_ff`、`always_comb`、`enum`、`struct`、`++`、`+=`、`.*`、`for (int i=...)`）。
+3. **声明先于引用（S03）**：所有 `localparam` / `wire` / `reg` 必须在使用行之前声明（ModelSim `-vlog01compat` 严检）。
+4. **时序/组合分离（S04）**：`always @(posedge clk)` 只用 `<=`；`always @(*)` 只用 `=`；禁止多驱动与 `#delay`。
+5. **零 Latch（S05）**：每个 `always @(*)` 块首必须给全部被赋值 `reg` 设默认值；所有 `case` 必带 `default:`；禁用 `full_case`/`parallel_case`。
+6. **显式位宽（W01）**：禁止 `cnt + 1`、`a == 0` 等无位宽 32-bit 整数运算；统一使用显式位宽或参数化常量 `{{(W-1){1'b0}}, 1'b1}`。
+7. **有符号与极值安全（W02–W03）**：有符号运算全部操作数显式 `$signed(...)`、右移用 `>>>`；`-2^(W-1)` 取反与加法饱和用 1-bit 符号扩展位防回绕。
+8. **仅复位控制 + 空闲读门控（W04/T04）**：仅 FSM/`valid`/指针/计数器接复位，宽数据通路与 RAM **禁止复位**；`IDLE`/复位期必须门控关闭 ROM/RAM 读使能 `en`（防 ModelSim 读出 `X`）。
+9. **首轮高主频与 IC 严格时序微架构（T01–T03 / A01–A08）**：200–300 MHz 设计寄存器间逻辑 ≤ 4–5 级 LUT；≥200 MHz 的 BRAM/ROM 默认开启输出寄存（`DOA_REG=1`）且不直驱 `FDRE/R`；DSP 乘加三级无异步复位流水；**晚到信号置末级 MUX、多操作数平衡加括号、用 `==` 替代 `>=`、严禁手写门控时钟与跨模块组合穿通**（详见 `docs/CODING_STANDARD.md` 第七章）。
+10. **无死锁握手与命名规范（H01–H02）**：`valid` 严禁组合依赖 `ready`；反压期间载荷稳态不变；命名遵循 `_i/_o`、`_r`（寄存）、`_c`（组合）、`_w`（线网）、`_next`（次态）。
+11. **例化与扁平向量（S06）**：例化一律命名端口；`generate` 块必命名；禁止在 `always @(*)` 中读取未打包二维数组，一律用一维扁平向量 `[g*W +: W]`。
+12. **仿真纯净度（W05）**：调试打印包在 `` `ifndef SYNTHESIS ... `endif `` 中；协议保留的未用输入显式 `wire unused_ok = &{1'b0, sig};`。
+
+---
+
+## 三、标准执行卡（怎么做 → 通过门禁 → 失败如何解决）
+
+* **怎么做**：
   ```bash
-  python skills/ic-verilog-style/scripts/lint_v2001.py --top <TOP_MODULE> --rtl rtl/<ip>.v rtl/common/open_skid_buffer.v [--params DATA_W=64] [--yosys]
+  # 1. 双工具 Lint（Verilator 1364-2001 -Wall + iverilog -g2001 -Wall）
+  python skills/ic-verilog-style/scripts/lint_v2001.py --top <TOP> --rtl rtl/<ip>.v ... [--params DATA_W=64] [--yosys]
+  # 2. 若改动 rtl/common/ 原语，跑清单校验与参数矩阵
+  python skills/ic-verilog-style/scripts/manifest_tool.py validate --manifest rtl/common/manifest.json
+  python skills/ic-verilog-style/scripts/manifest_tool.py lint-matrix --manifest rtl/common/manifest.json --modules <MOD>
+  # 3. 打包前卫生与来源检查
+  python skills/ic-verilog-style/scripts/check_release_hygiene.py --root .
   ```
-* 详细编码规范见 [verilog-2001-coding-guide.md](./references/verilog-2001-coding-guide.md)，新建模块可直接参考模板 [module_template.v](./resources/module_template.v)。
-* 通用底层原语优先例化 `rtl/common/open_*.v`。
+* **通过门禁**：所有脚本退出码为 `0` 且双工具均 `0 warnings`。
+* **失败如何解决（Max Iterations = 5）**：按行号查下表精准修复后重跑，禁止用 `lint_off` 掩盖告警：
 
----
-
-## 二、编写 `.v` 的 10 条核心规则
-
-1. 文件第 1~2 行必须为 `` `timescale 1ns / 1ps `` 和 `` `default_nettype none ``；最后一行必须为 `` `default_nettype wire ``。
-2. 端口必须使用 **Verilog-2001 ANSI 风格**，每个端口显式写出 `input wire` / `output wire` / `output reg`。
-3. **禁用 SystemVerilog 语法**：禁止 `logic`、`always_ff`、`always_comb`、`enum`、`struct`、`typedef`、`++`、`--`、`+=`、`.*` 以及 `for (int i = 0; ...)`（循环变量须在外部声明为 `integer i;` 或 `genvar g;`）。
-4. **时序与组合严格分离**：`always @(posedge clk)` 只用非阻塞赋值 `<=`；`always @(*)` 只用阻塞赋值 `=`；严禁混用。
-5. **杜绝 Latch**：每个 `always @(*)` 块首必须给块内**每一个**被赋值的 `reg` 赋默认值；所有 `case` 必须写 `default:`。
-6. **严禁无位宽整数运算**：禁止写 `cnt + 1`、`a == 0`；必须显式标定位宽（如 `1'b0`、`16'd1` 或参数化 `localparam [W-1:0] ONE = {{(W-1){1'b0}}, 1'b1};`）。
-7. **严禁有符号/无符号混算**：涉及有符号运算时，所有参与操作数必须显式 `$signed(...)`（无符号数先高位补 `1'b0` 再 `$signed({1'b0, u})`）。
-8. **仅复位控制通路**：状态机、`valid`、指针、计数器接复位；宽位宽数据通路寄存器（如 `tdata`、流水线数据暂存、RAM 阵列）**禁止加复位**，以减少 Control Sets 并提升主频。
-9. **例化与生成规范**：模块例化一律命名端口连接（`.clk(clk)`）；`generate for` 块必须命名（`begin : gen_xxx`）；**严禁在 `always @(*)` 中读取未打包二维数组**（会触发 `iverilog` 告警及老旧仿真器灵敏度表漏触发），必须使用一维扁平向量配合索引切片 `[g*W +: W]`。
-10. **综合纯净度**：RTL 中禁止 `#delay` 与可综合路径外的 `initial`；仿真调试打印必须包在 `` `ifndef SYNTHESIS ... `endif `` 内。
-
----
-
-## 三、静态 Lint 闭环修复（Max Iterations = 5）
-
-```text
-[STEP 1] 运行 lint_v2001.py（内部同时执行 Verilator 1364-2001 -Wall 与 iverilog -g2001 -Wall）
-   │
-   ├── 退出码 == 0 且 0 Warning ──▶ [PASS 退出]
-   └── 存在报错/告警 ──▶ 查下方高频错误对照表，精准修复对应行号，回到 [STEP 1]（最多 5 轮）
-```
-
-### 高频 Lint 告警精确修复表
-
-| Verilator / iverilog 告警类型 | 根因 | 标准修复动作 |
+| 告警 / 报错类型 | 根因 | 唯一标准修复动作 |
 | :--- | :--- | :--- |
-| `WIDTH` | 赋值/比较两侧位宽不匹配 | 显式补零 `{1'b0, a}` 或显式切片 `sum[W-1:0]`，禁止用 `lint_off` 掩盖 |
-| `LATCH` | `always @(*)` 中存在分支未赋值 | 在 `always @(*)` 块首为所有被赋值 `reg` 设置默认值，并补齐 `case` 的 `default:` |
-| `BLKSEQ` / `COMBDLY` | 时序块误用 `=` 或组合块误用 `<=` | 严格改为时序 `<=`、组合 `=` |
-| `UNUSED` / `UNDRIVEN` | 存在未使用的输入或未驱动信号 | 删除冗余线网；若因协议端口保留未用位，显式归约 `wire unused_ok = &{1'b0, sig};` |
-| `UNOPTFLAT` | 存在潜在组合环或同向量位间依赖 | 拆分组合依赖或插入寄存器打断环路 |
-| `TIMESCALEMOD` | 多文件联编时部分模块缺少 `` `timescale `` | 确保所有 `.v` 文件顶部统一声明 `` `timescale 1ns / 1ps `` |
-| `MULTIDRIVEN`（仅限双时钟真双口 RAM） | 真双口 RAM（`open_tdp_ram.v`）设计上需要 `clka` 与 `clkb` 双写同一数组 | 仅对该存储数组声明一行局部包裹 `/* verilator lint_off MULTIDRIVEN */ ... /* verilator lint_on MULTIDRIVEN */`（普通逻辑严禁使用！） |
+| `WIDTH` / `WIDTHEXPAND` / `WIDTHTRUNC` | 位宽不匹配或写了裸整数 `1`/`0` | 显式补零 `{1'b0, a}`、切片 `sum[W-1:0]` 或参数化常量 |
+| `LATCH` | `always @(*)` 分支遗漏赋值 | 在 `always @(*)` 块首为全部被赋值 `reg` 赋默认值，补 `default:` |
+| `BLKSEQ` / `COMBDLY` | 时序块用 `=` 或组合块用 `<=` | 严格改为时序 `<=`、组合 `=` |
+| `UNUSED` / `UNDRIVEN` | 多余线网或未连端口 | 删除冗余线网；协议保留口用 `wire unused_ok = &{1'b0, sig};` |
+| `UNOPTFLAT` | 隐式组合环或同向量位间依赖 | 拆分中间信号或插入寄存器打断环路 |
+| ModelSim 未声明/前向引用错 | `wire` 引用早于声明 | 将所有 `wire`/`reg`/`localparam` 声明移到引用之前 |
+| `MULTIDRIVEN`（仅真双口 RAM） | `open_tdp_ram.v` 双时钟写同数组 | 仅对该存储数组单行包裹 `/* verilator lint_off MULTIDRIVEN */` |

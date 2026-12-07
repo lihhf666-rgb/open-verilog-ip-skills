@@ -12,8 +12,9 @@
 `default_nettype none
 
 module open_async_fifo #(
-    parameter integer DATA_W = 32,
-    parameter integer ADDR_W = 9
+    parameter integer DATA_W    = 32,
+    parameter integer ADDR_W    = 9,        // Depth = 2**ADDR_W (ADDR_W >= 2)
+    parameter         RAM_STYLE = "auto"    // "auto", "block", or "distributed"
 ) (
     // Write clock domain
     input  wire              wr_clk,
@@ -131,7 +132,8 @@ module open_async_fifo #(
     open_sdp_ram #(
         .DATA_W      (DATA_W),
         .ADDR_W      (ADDR_W),
-        .USE_OUT_REG (0)
+        .USE_OUT_REG (0),
+        .RAM_STYLE   (RAM_STYLE)
     ) u_mem (
         .wr_clk    (wr_clk),
         .wr_en_i   (wr_fire),

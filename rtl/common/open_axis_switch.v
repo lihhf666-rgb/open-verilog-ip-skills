@@ -23,7 +23,8 @@ module open_axis_switch #(
     parameter integer USER_W         = 1,
     parameter integer LOCK_PACKET    = 1,   // 1 = hold grant & route until TLAST
     parameter integer INVALID_POLICY = 0,   // 0 = DROP, 1 = ROUTE_0, 2 = STALL
-    parameter integer OUT_REG        = 1    // 1 = open_skid_buffer per output port
+    parameter integer OUT_REG        = 1,   // 1 = open_skid_buffer per output port
+    parameter integer IN_REG         = 0    // 1 = open_skid_buffer per input port (cuts arbiter timing)
 ) (
     input  wire                     aclk,
     input  wire                     aresetn,
@@ -52,19 +53,66 @@ module open_axis_switch #(
     localparam integer PAYLOAD_W = DATA_W + KEEP_W + ID_W + DEST_W + USER_W + 1;
 
     // Crossbar matrix wires: req_mat[n*N_IN + m], rdy_mat[n*N_IN + m]
-    wire [N_OUT*N_IN-1:0] req_mat;
-    wire [N_OUT*N_IN-1:0] rdy_mat;
+    wire [N_OUT*N_IN-1:0]   req_mat;
+    wire [N_OUT*N_IN-1:0]   rdy_mat;
+
+    // Optional input skid stage wires (breaks s_axis -> arbiter -> s_axis_tready round-trip)
+    wire [N_IN*DATA_W-1:0]  in_tdata;
+    wire [N_IN*KEEP_W-1:0]  in_tkeep;
+    wire [N_IN*ID_W-1:0]    in_tid;
+    wire [N_IN*DEST_W-1:0]  in_tdest;
+    wire [N_IN*USER_W-1:0]  in_tuser;
+    wire [N_IN-1:0]         in_tvalid;
+    wire [N_IN-1:0]         in_tready;
+    wire [N_IN-1:0]         in_tlast;
 
     // -------------------------------------------------------------------------
-    // Input Stage: Per-Input Packet-Locked Destination Decode & Invalid Policy
+    // Input Stage: Optional Input Skid Slice + Per-Input Packet-Locked Decode
     // -------------------------------------------------------------------------
     genvar mi, ni;
     generate
         for (mi = 0; mi < N_IN; mi = mi + 1) begin : gen_in
+            if (IN_REG != 0) begin : gen_in_skid
+                wire [PAYLOAD_W-1:0] s_pay = {
+                    s_axis_tlast[mi],
+                    s_axis_tuser[mi*USER_W +: USER_W],
+                    s_axis_tdest[mi*DEST_W +: DEST_W],
+                    s_axis_tid[mi*ID_W     +: ID_W],
+                    s_axis_tkeep[mi*KEEP_W +: KEEP_W],
+                    s_axis_tdata[mi*DATA_W +: DATA_W]
+                };
+                wire [PAYLOAD_W-1:0] i_pay;
+                open_skid_buffer #(.DATA_W(PAYLOAD_W)) u_in_skid (
+                    .clk       (aclk),
+                    .rst       (~aresetn),
+                    .s_valid_i (s_axis_tvalid[mi]),
+                    .s_ready_o (s_axis_tready[mi]),
+                    .s_data_i  (s_pay),
+                    .m_valid_o (in_tvalid[mi]),
+                    .m_ready_i (in_tready[mi]),
+                    .m_data_o  (i_pay)
+                );
+                assign in_tdata[mi*DATA_W +: DATA_W] = i_pay[0 +: DATA_W];
+                assign in_tkeep[mi*KEEP_W +: KEEP_W] = i_pay[DATA_W +: KEEP_W];
+                assign in_tid[mi*ID_W     +: ID_W]   = i_pay[DATA_W+KEEP_W +: ID_W];
+                assign in_tdest[mi*DEST_W +: DEST_W] = i_pay[DATA_W+KEEP_W+ID_W +: DEST_W];
+                assign in_tuser[mi*USER_W +: USER_W] = i_pay[DATA_W+KEEP_W+ID_W+DEST_W +: USER_W];
+                assign in_tlast[mi]                  = i_pay[PAYLOAD_W-1];
+            end else begin : gen_in_direct
+                assign in_tdata[mi*DATA_W +: DATA_W] = s_axis_tdata[mi*DATA_W +: DATA_W];
+                assign in_tkeep[mi*KEEP_W +: KEEP_W] = s_axis_tkeep[mi*KEEP_W +: KEEP_W];
+                assign in_tid[mi*ID_W     +: ID_W]   = s_axis_tid[mi*ID_W     +: ID_W];
+                assign in_tdest[mi*DEST_W +: DEST_W] = s_axis_tdest[mi*DEST_W +: DEST_W];
+                assign in_tuser[mi*USER_W +: USER_W] = s_axis_tuser[mi*USER_W +: USER_W];
+                assign in_tvalid[mi]                 = s_axis_tvalid[mi];
+                assign s_axis_tready[mi]             = in_tready[mi];
+                assign in_tlast[mi]                  = s_axis_tlast[mi];
+            end
+
             reg              in_pkt_r;
             reg [DEST_W-1:0] lock_dest_r;
 
-            wire [DEST_W-1:0] raw_dest = s_axis_tdest[mi*DEST_W +: DEST_W];
+            wire [DEST_W-1:0] raw_dest = in_tdest[mi*DEST_W +: DEST_W];
             wire [DEST_W-1:0] eff_dest = ((LOCK_PACKET != 0) && in_pkt_r) ? lock_dest_r : raw_dest;
 
             reg [N_OUT-1:0] dec_oh_c;
@@ -96,11 +144,11 @@ module open_axis_switch #(
                 end
             end
 
-            assign s_axis_tready[mi] = in_rdy_c;
-            wire in_fire = s_axis_tvalid[mi] & in_rdy_c;
+            assign in_tready[mi] = in_rdy_c;
+            wire in_fire = in_tvalid[mi] & in_rdy_c;
 
             for (ni = 0; ni < N_OUT; ni = ni + 1) begin : gen_req
-                assign req_mat[ni*N_IN + mi] = s_axis_tvalid[mi] & dec_oh_c[ni];
+                assign req_mat[ni*N_IN + mi] = in_tvalid[mi] & dec_oh_c[ni];
             end
 
             always @(posedge aclk) begin
@@ -109,7 +157,7 @@ module open_axis_switch #(
                     lock_dest_r <= {DEST_W{1'b0}};
                 end else if (LOCK_PACKET != 0) begin
                     if (in_fire) begin
-                        if (s_axis_tlast[mi]) begin
+                        if (in_tlast[mi]) begin
                             in_pkt_r <= 1'b0;
                         end else if (!in_pkt_r) begin
                             in_pkt_r    <= 1'b1;
@@ -150,12 +198,12 @@ module open_axis_switch #(
                 sel_vld_c  = 1'b0;
                 for (j = 0; j < N_IN; j = j + 1) begin
                     if (gnt_oh[j]) begin
-                        sel_data_c = s_axis_tdata[j*DATA_W +: DATA_W];
-                        sel_keep_c = s_axis_tkeep[j*KEEP_W +: KEEP_W];
-                        sel_id_c   = s_axis_tid[j*ID_W     +: ID_W];
-                        sel_dest_c = s_axis_tdest[j*DEST_W +: DEST_W];
-                        sel_user_c = s_axis_tuser[j*USER_W +: USER_W];
-                        sel_last_c = s_axis_tlast[j];
+                        sel_data_c = in_tdata[j*DATA_W +: DATA_W];
+                        sel_keep_c = in_tkeep[j*KEEP_W +: KEEP_W];
+                        sel_id_c   = in_tid[j*ID_W     +: ID_W];
+                        sel_dest_c = in_tdest[j*DEST_W +: DEST_W];
+                        sel_user_c = in_tuser[j*USER_W +: USER_W];
+                        sel_last_c = in_tlast[j];
                         sel_vld_c  = out_req[j];
                     end
                 end

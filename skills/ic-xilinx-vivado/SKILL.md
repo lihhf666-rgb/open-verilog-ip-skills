@@ -22,7 +22,23 @@ description: >-
 
 ---
 
-## 二、确定性任务流程（4 种标准模式，直接套模板执行）
+## 二、确定性任务流程（5 种标准模式，直接套模板执行）
+
+### 模式 0：器件与参考 IP 许可证预检（项目启动 Day-0 必跑）
+在冻结规格和商业参考 IP 对比计划前，先用 1 条 Batch Tcl 实查本机 Vivado 已安装的器件家族与目标参考 IP 的 `IS_LOCKED` 许可证状态，避免开发到中途才发现缺少目标器件或官方参考 IP 无法生成：
+```tcl
+puts "INSTALLED_USPLUS=[get_parts -quiet xczu*]"
+puts "INSTALLED_V7=[get_parts -quiet xc7v*]"
+puts "INSTALLED_K7=[get_parts -quiet xc7k*]"
+puts "INSTALLED_Z7=[get_parts -quiet xc7z*]"
+create_project -in_memory -part <target_part>
+foreach pat {*:fifo_generator*:* *:blk_mem_gen*:* *:axi_dma*:* *:floating_point*:* *:div_gen*:*} {
+    foreach ip [get_ipdefs -all -quiet $pat] {
+        puts "IP_CANDIDATE [get_property VLNV $ip]"
+    }
+}
+```
+若目标商业参考 IP 报 `IS_LOCKED=1` 或当前器件不支持，必须留存日志并在规格书中切换为公开 Product Guide 手册数据与独立软件参考模型对照。
 
 ### 模式 1：解析 `.xci` 明文配置参数（用于净室替代）
 直接调用本 Skill 配套的现成解析脚本 [parse_xci.py](./scripts/parse_xci.py)（无需手写临时解析器）：
@@ -117,6 +133,7 @@ python .agents/skills/ic-xilinx-vivado/scripts/parse_ppa.py --util <util.rpt> --
 
 ## 四、强制退出自检清单
 - [ ] Vivado Batch 进程退出码为 `0`，日志中 `ERROR:` 数量为 `0`
-- [ ] 已从真实 `.rpt` 文件提取出完整的 PPA 指标表（含 LUT/FF/Latch/BRAM/DSP/WNS）
-- [ ] `Register as Latch == 0`
-- [ ] 若出现 `WNS < 0`，已完整附上 Top-3 最差路径原文供下游 `ic-timing-cdc` 处理
+- [ ] 已从真实 `.rpt` 文件提取出完整的 PPA 指标表（含 LUT/FF/Latch/BRAM/DSP/WNS/WHS/Power）
+- [ ] `Register as Latch == 0`、`CDC Critical/Unsafe == 0`、`Methodology Critical == 0`
+- [ ] 若包含双时钟异步 FIFO，已执行 `report_bus_skew` 且所有偏斜余量 `>= 0`
+- [ ] 若出现 `WNS < 0`，已完整附上 Top-3 最差路径原文（含逻辑级数与起终点单元）供下游 `ic-timing-cdc` 处理

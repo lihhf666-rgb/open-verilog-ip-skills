@@ -42,10 +42,11 @@ description: >-
 
 ---
 
-### [STEP 4] 强制一键三连击验证（直接调用配套跨平台脚本）
+### [STEP 4] 强制一键四连击验证（直接调用配套跨平台脚本）
 1. `python skills/ic-verilog-style/scripts/lint_v2001.py --top <TOP> --rtl ...`（必须 0 告警）
-2. `python skills/ic-sim-debug/scripts/run_verilator_cpp.py --top <TOP> --rtl ... --tb ... --build-dir build/obj_rK`（必须 `Errors=0`）
-3. `python skills/ic-xilinx-vivado/scripts/run_ooc_synth.py --top <TOP> --part <TARGET_PART> --rtl ... --out-dir build/reports/rK --name <ip>_rK --clk aclk --period 5.0 [--impl]`（查看 PPA 与 Top-3 关键路径）
+2. `python skills/ic-sim-debug/scripts/run_verilator_cpp.py --top <TOP> --rtl ... --tb ... --build-dir build/<ip>/exp_rK/verilator`（必须 `Errors=0` 且记录端到端有效吞吐）
+3. `python skills/ic-sim-debug/scripts/run_modelsim.py --top tb_<ip>_4state --rtl ... --tb ... --work-dir build/<ip>/exp_rK/modelsim`（必须 `X_Violations=0`、`Mismatches=0`）
+4. `python skills/ic-xilinx-vivado/scripts/run_ooc_synth.py --top <TOP> --part <TARGET_PART> --rtl ... --out-dir build/<ip>/exp_rK/ooc --name <ip>_rK --clk aclk --period 5.0 --impl`（查看 PPA 与 Top-3 关键路径；同一违例连续 3 轮无明显改善时立即转入架构重构，严禁盲刷工具策略）
 
 ### 流水线算术 / 除法 / DSP 类 IP 常用原子优化菜单
 * **候选 A（压缩面积 FF/LUT）**：**压缩流水级间冗余位宽（Triangular Width Trimming）** —— 仅传递各级实际有效位宽（例如除法器中商与剩余被除数共享移位寄存器），避免全宽冗余寄存。
@@ -85,7 +86,9 @@ description: >-
 1. **Ping-Pong 乒乓双缓冲**：计算当前块的同时，DMA 预取下一块，隐藏片外 DDR3 延迟。
 2. **AXI4 Burst + Outstanding 深度优化**：将单拍读写改为长突发（INCR 16/64/256 且不跨 4KB 边界），支持 4~8 深度 Outstanding 掩盖 DDR 行激活延迟。
 3. **数据位宽拼包（Bit-Packing）**：把 4-bit / 8-bit 窄数据拼成 64-bit 对齐 AXI-HP 总线宽度，消除带宽浪费。
-4. **消除流水线气泡**：确保核心数据通路启动间隔 **II = 1**（每拍吞吐 1 笔有效数据）。
+4. **消除流水线气泡与端到端吞吐核验（防止“子模块 II=1 幻觉”）**：
+   * 单个运算子模块达到 `II = 1` 不代表系统级吞吐达标（仲裁、访存冲突、队列排空等控制开销可能使端到端吞吐大幅低于核心算术单元）；
+   * 吞吐优化必须同时实测**端到端有效吞吐（`effective_throughput`）**、**整事务总周期数**与**单位资源吞吐效率（如 `throughput_per_klut`）**，以此作为真实收益判据。
 
 ### [P] 降低动态功耗
 1. **操作数隔离（Operand Isolation）**：当计算单元空闲（`en == 1'b0`）时，用使能门控保持输入寄存器不翻转，防止乘法器/加法树无效翻转。
@@ -94,13 +97,12 @@ description: >-
 
 ---
 
-## 四、强制产出物：PPA 量化对比表（面试与开源发布核心证据）
+## 四、强制产出物：固定条件 PPA 量化对比表
 
-优化结束时，必须输出如下真实数据表（所有数字必须来自真实日志与 `.rpt`）：
+优化结束时，必须固定比较条件（**器件型号、Vivado 版本、约束周期、实现策略与 RTL `SHA-256`**），并记录**布线通过点 + 下一失败点 + 关键路径逻辑/布线延迟占比与起终点**（所有数字必须来自真实 `.rpt`）：
 
-| 优化轮次 | 施加的单一优化项 | LUT | FF | BRAM | DSP | WNS (ns) / Fmax | 吞吐 / 延迟 | 等价回归 |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| Round 0 | Baseline（原始版本） | - | - | - | - | - | - | PASS |
-| Round 1 | `<原子优化项 1>` | - | - | - | - | - | - | PASS |
-| ... | ... | ... | ... | ... | ... | ... | ... | PASS |
-| **总改善** | **相对基线变化（%）** | **-X%** | **-X%** | **-X%** | **-X%** | **+X MHz** | **+X%** | **100% 等价** |
+| 优化轮次 | 单一原子优化项 & 关键路径（逻辑%/布线%） | LUT / FF / BRAM / DSP | WNS / WHS / TNS (ns) | 扫频通过点 / 下一失败点 | 端到端吞吐 / 延迟 / 吞吐/kLUT | 双引擎回归 |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| Round 0 | Baseline (`sha256: <8hex>`) | - | - | - | - | PASS |
+| Round 1 | `<原子优化项 1>` | - | - | - | - | PASS |
+| **总改善** | **相对基线变化（%）** | **-X%** | **+X ns** | **+X MHz** | **+X%** | **100% 等价** |

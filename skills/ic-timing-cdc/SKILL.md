@@ -19,21 +19,29 @@ description: >-
 
 ---
 
-## 二、确定性时序修复闭环（Max Iterations = 5）
+## 二、集成前预算与确定性时序修复闭环（Max Local Rounds = 3 / 架构重构升级）
+
+### 0. 高频模块集成前必过预算（@ ≥ 200 MHz，Day-1 防爆仓）
+在将多个已签核子模块拼装成大顶层（如宽位宽多通道加速器、多端口交叉开关、并行计算引擎）之前，必须核对 4 条硬规则：
+1. **跨模块胶水逻辑打拍铁律**：子模块之间若存在元数据解码、宽位宽 MUX、地址偏置+比较（`CARRY4` 级联）或向多路并行通道（`LANES >= 4`）广播，**组合逻辑深度必须 ≤ 3 级 LUT**，并在扇出到各并行通道前强制打 1 拍寄存，防止顶层集成后突发上万端点建立时间违例。
+2. **宽交叉开关（Crossbar Switch）时序模板**：多进多出交叉开关开启输入寄存切片（如 `open_axis_switch` 的 `IN_REG=1` + `OUT_REG=1`），让 `TDEST` 译码与数据留在输入缓冲之后，包头决定授权、包尾握手释放授权，彻底切开 `s_axis → 译码 → 仲裁 → s_axis_tready` 往返长路径。
+3. **BRAM / ROM 输出寄存默认开启（Day-1 规则）**：200 MHz 以上设计中，`RAMB18E1`/`RAMB36E1` 无输出寄存时的 `CLK→Q` 高达 `1.8~2.5 ns`。所有片上 BRAM/ROM 同步读出默认接 1 级无复位输出寄存器（吸收进 `DOA_REG`/`DOB_REG`），**严禁把 BRAM 读口经宽比较器直连 `FDRE/R` 复位脚**。
+4. **目标器件容量与并行度预算**：集成前先核算预估 LUT/BRAM/DSP 占用，大子系统通过 `LANES`/`PARALLEL` 参数支持按目标芯片容量裁剪。
 
 ```text
 [STEP 1] 从 `ic-xilinx-vivado` 输出的 `timing_summary.rpt` 提取 Top-3 最差路径（Worst Path）：
-         记录：WNS (ns) | 源时钟/目的时钟 | 逻辑级数 (Logic Levels) | 最大扇出 (Fanout) | 路径类型 (LUT/BRAM/DSP/CDC)
+         记录：WNS (ns) | TNS / 失败端点数 | 源/目的时钟 | 逻辑级数 | 最大扇出 | 路径类型
    │
 [STEP 2] 判断 WNS：
-         ├── WNS >= 0.000 ns 且 WHS >= 0.000 ns 且无高危 CDC 告警 ──▶ [PASS 退出]
-         └── 否则 ──▶ 查下方「时序故障确定性决策树」，每次只针对 Top-1 路径施加 1 项修复！
+         ├── WNS >= 0.000 ns 且 WHS >= 0.000 ns 且无高危 CDC/Bus-Skew 告警 ──▶ [PASS 退出]
+         └── 否则 ──▶ 若 WNS < -1.0 ns 且失败端点 > 1000，直接做架构级流水切分（严禁靠刷 Vivado 策略硬磨！）
+                      否则查下方「时序故障确定性决策树」，每次针对 Top-1 路径施加 1 项修复
    │
-[STEP 3] 修改 RTL（或 XDC 合法 CDC 约束）
+[STEP 3] 修改 RTL（或合法 CDC/Bus-Skew 约束）
          ──▶ 跑 `ic-verilog-style` Lint
-         ──▶ 跑 `ic-sim-debug` 功能回归（若改动了延迟拍数，同步更新测试台与 spec）
-         ──▶ 跑 `ic-xilinx-vivado` 重综合出新报告
-         ──▶ 轮次 +1（若 > 5 轮未收敛或 WNS 连续 2 轮无改善则停止上报）
+         ──▶ 跑 `ic-sim-debug` 双引擎回归（Verilator + ModelSim 四态）
+         ──▶ 跑 `ic-xilinx-vivado` 布线签核出新报告
+         ──▶ 轮次 +1（局部微调最多 3 轮；3 轮未收敛或连续 2 轮改善 < 5% 立即升级架构重构）
          ──▶ 回到 [STEP 1]
 ```
 
@@ -87,11 +95,23 @@ end
 * 目的域用 3 级 `(* ASYNC_REG = "TRUE" *)` 同步 `dst_tog1_r / dst_tog2_r / dst_tog3_r`；
 * 目的域还原单拍脉冲：`assign dst_pulse = dst_tog2_r ^ dst_tog3_r;`（要求相邻两脉冲间隔 ≥ 2 个目的时钟周期）。
 
-### 场景 3：多比特连续数据流（格雷码异步 FIFO）
+### 场景 3：多比特连续数据流（格雷码异步 FIFO + 强制 XDC 约束模板）
 * 二进制指针转格雷码：`assign gray = bin ^ (bin >> 1);`
 * 仅将格雷码指针寄存后跨时钟域打两拍；
 * 写满判定（最高两位反、其余位同）：`wr_full = (wr_gray_next == {~rd_gray_sync2[AW:AW-1], rd_gray_sync2[AW-2:0]});`
 * 读空判定（全部位相等）：`rd_empty = (rd_gray_next == wr_gray_sync2);`
+* **必配 Vivado XDC 约束（格雷码指针必须同时配 `set_max_delay -datapath_only` 与 `set_bus_skew`，并跑 `report_bus_skew` 签核）**：
+  ```tcl
+  set min_clk_period [expr {min($src_period, $dst_period)}]
+  set_max_delay -datapath_only -from [get_cells -hier -filter {NAME =~ *wr_gray_r_reg*}] \
+                               -to   [get_cells -hier -filter {NAME =~ *wr_gray_sync1_r_reg*}] $src_period
+  set_bus_skew                 -from [get_cells -hier -filter {NAME =~ *wr_gray_r_reg*}] \
+                               -to   [get_cells -hier -filter {NAME =~ *wr_gray_sync1_r_reg*}] $min_clk_period
+  set_max_delay -datapath_only -from [get_cells -hier -filter {NAME =~ *rd_gray_r_reg*}] \
+                               -to   [get_cells -hier -filter {NAME =~ *rd_gray_sync1_r_reg*}] $dst_period
+  set_bus_skew                 -from [get_cells -hier -filter {NAME =~ *rd_gray_r_reg*}] \
+                               -to   [get_cells -hier -filter {NAME =~ *rd_gray_sync1_r_reg*}] $min_clk_period
+  ```
 
 ### 场景 4：多比特低频配置/单次握手（Req-Ack 4 相握手）
 * 源域先锁存稳定数据 `data_hold_r`，再拉高 `req_r`；
@@ -124,6 +144,7 @@ end
 ## 六、强制退出自检清单
 - [ ] `WNS >= 0.000 ns` 且 `WHS >= 0.000 ns`（针对目标器件完成 Post-Route 实现级时序收敛）
 - [ ] `report_cdc` 无 Critical/Unsafe 路径，`report_methodology` 无意外 Latch（`TIMING-20 = 0`）
+- [ ] 双时钟异步 FIFO 均已通过 `report_bus_skew` 签核（无负余量）
 - [ ] 所有跨时钟域信号均有合法同步电路 + `(* ASYNC_REG = "TRUE" *)` 属性，无未隔离的异步 RDC
-- [ ] 所有大容量存储推断为 BRAM，核心乘加推断为 DSP48E1
-- [ ] 修改后已重新通过 `ic-verilog-style` 与 `ic-sim-debug` 回归验证
+- [ ] 所有大容量存储推断为 BRAM 且已开启输出寄存，核心乘加推断为 DSP48E1
+- [ ] 修改后已重新通过 `ic-verilog-style` 与 `ic-sim-debug`（Verilator + ModelSim 四态）回归验证

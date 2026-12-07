@@ -2,127 +2,100 @@
 name: ic-workflow-router
 description: >-
   FPGA 前端纯 Verilog-2001 工程的总控路由与闭环编排 Skill（兼顾通用可综合 RTL 规范）。
-  当用户提出端到端的 FPGA 硬件设计任务（如新建 IP、依据公开手册重构便携开源 IP、排查仿真失败、修复时序/CDC、优化 PPA、跑 Vivado 综合/实现）时，首先激活本 skill，按清晰阶段与门禁依次编排各原子子 skill。
+  当用户提出端到端的 FPGA 硬件设计任务（如新建 IP、依据公开手册重构便携开源 IP、排查仿真失败、修复时序/CDC、优化 PPA、跑 Vivado 综合/实现）时，首先激活本 skill，按 7 步刚性 SOP（每步明确怎么做、通过标准、失败分流与止损上限）依次编排各原子子 skill。
 ---
 
 # FPGA 前端全流程总控编排（`ic-workflow-router`）
 
-本 Skill 面向直接执行 **FPGA 硬件与开源 IP 开发**的 LLM 助手，将复杂前端任务拆解为**阶段清晰、门禁明确、可复现**的标准闭环。子 Skill 采用**按需加载**原则：先按本页主流程推进，遇到具体细分场景（如复杂状态机、仿真错拍、时序收敛、PPA 优化）时再查阅对应子 Skill。
+本 Skill 将 FPGA 开源 IP 与加速器前端开发固化为 **7 步严格流水线（Gate 0 → Gate 4）**。每一步均遵循统一三段式操作卡：**怎么做 → 通过门禁 → 失败如何解决**。**前一步门禁未通过，严禁跳步进入下一步。**
 
 ---
 
-## 一、端到端 6 步标准流水线
+## 一、7 步标准化执行卡（按序执行，零歧义）
 
-### Step 1：需求与规格冻结
-* 明确顶层模块名、参数表、完整端口清单（方向/位宽/时钟域/协议）、复位契约（同步/异步、跨时钟单侧复位策略）、目标延迟拍数与边界行为。
-* 若目标是参照已有 `.xci` 配置文件（仅明文参数与端口声明），可使用 `.agents/skills/ic-xilinx-vivado/scripts/parse_xci.py` 提取参数表与端口表（脚本会强制校验模块名与非零端口数，解析为空即非零退出）：
+### Step 0（Gate 0）：环境预检与规格冻结
+* **怎么做**：
+  1. 若涉及 Vivado 综合或参考 IP 对标，先按 `ic-xilinx-vivado`（模式 0）实查本机 `get_parts` 与参考 IP `IS_LOCKED` 状态。
+  2. 产出 `docs/<ip>_spec.md`：冻结端口/位宽/时钟域/复位契约、目标延迟与端到端吞吐、**三种验证目标**（规格一致 / 事务等价 / 逐拍等价），以及**必测负向边界**（零长、`-2^(W-1)` 饱和、非对齐地址、非法输入、中途复位）。
+  3. 含 ≥ 3 状态控制器时，先写 `docs/<fsm>_spec.json` 并运行 `python skills/ic-fsm-design/scripts/fsm_lint_gen.py check docs/<fsm>_spec.json`。
+* **通过门禁**：器件与对照方式已确定；规格表无空白项；FSM 形式图检查退出码 `0`（0 不可达态、0 死锁、0 R1 违例）。
+* **失败如何解决**：
+  * 参考 IP `IS_LOCKED=1` 或缺目标器件 → 留存预检日志，立即切换公开手册数据 + 可用器件，禁止中途改芯片。
+  * FSM 检查报错 → 按 `ic-fsm-design` 补全逃生路径或消除 `valid` 对 `ready` 的组合依赖后重测。
+
+### Step 1：集成前预算与纯 Verilog-2001 RTL 编写
+* **怎么做**：
+  1. 查阅 `rtl/common/manifest.json`（60 个通用原语），优先复用 `open_skid_buffer`、`open_axis_fifo`、`open_axis_async_fifo`、`open_axis_switch`（宽交叉开关开 `IN_REG=1`）、`open_axil_mux`、`open_axil_reg_slice` 等原语，并用 `manifest_tool.py filelist` 生成 `filelist.f`。
+  2. 执行 ≥ 200 MHz 集成前预算：跨模块胶水逻辑（宽 MUX、地址比较、向多通道广播）≤ 3 级 LUT 且广播前打 1 拍；BRAM/ROM 同步读默认开启输出寄存（`USE_OUT_REG=1` / `DOA_REG=1`）；仅控制/有效位接复位，数据通路去复位；`IDLE`/复位期门控关闭 ROM/RAM 读使能。
+* **通过门禁**：RTL 100% 纯 Verilog-2001（首尾含 `` `timescale `` 与 `` `default_nettype none/wire ``），无 SystemVerilog 语法，无未预算的大扇出跨模块组合链。
+* **失败如何解决**：复杂总线/状态机拆分查阅 `ic-ip-gen` 与 `ic-fsm-design`；编码语法查阅 `ic-verilog-style`。
+
+### Step 2（Gate 1）：静态检查（双工具 Lint + 参数矩阵 + FSM 审计）
+* **怎么做**：
   ```bash
-  python .agents/skills/ic-xilinx-vivado/scripts/parse_xci.py <path/to/ip.xci> --stub <path/to/ip_stub.v> --out docs/<ip>_spec.md
+  python skills/ic-verilog-style/scripts/lint_v2001.py --top <TOP> --rtl <RTL_FILES...>
+  python skills/ic-fsm-design/scripts/fsm_lint_gen.py audit-rtl rtl/<ip>.v
+  # 改动 rtl/common/ 原语时必跑参数矩阵：
+  python skills/ic-verilog-style/scripts/manifest_tool.py lint-matrix \
+    --manifest rtl/common/manifest.json --modules <MOD> --result-json build/<ip>/signoff/lint_matrix.json
   ```
-* **注意合规边界**：仅依据明文配置参数与厂商公开用户手册编写独立 RTL，严禁尝试逆向、反编译或解密任何受保护/加密的第三方 IP。
+* **通过门禁**：退出码 `0`，Verilator 与 Icarus Verilog 均为 `0 warnings`，FSM 静态审计无缺 `default` / 无 Latch。
+* **失败如何解决**：对照 `ic-verilog-style` 告警修复表逐行修位宽/Latch/阻塞赋值，**最多 5 轮**；禁止用 `lint_off` 掩盖真实位宽或逻辑警告。
 
-### Step 2：编写纯 Verilog-2001 RTL（优先复用通用原语）
-* 优先查阅机器可读原语清单 `rtl/common/manifest.json`（含依赖、合法参数、复位契约、延迟与吞吐），直接复用 `rtl/common/` 中 56 个纯 Verilog-2001 通用原语，避免重复手写：
-  * 流处理与交换：`open_skid_buffer`、`open_axis_join2`、`open_axis_fork`、`open_axis_mux`、`open_axis_demux`（显式 `INVALID_POLICY`）、`open_axis_switch`（M×N 全交叉开关）、`open_axis_keep_pack`（`TKEEP` 压紧与字节对齐）、`open_axis_pkt_fifo`（存储转发帧 FIFO）、`open_axis_dwidth_conv`、`open_gearbox`
-  * AXI4 事务与检查：`open_axi_burst_gen`、`open_axi_wr_engine`、`open_axi_rd_engine`、`open_axi_bram_ctrl`、`open_axi_checker`、`open_axil_csr`、`open_axil_demux`、`open_credit_ctrl`、`open_reorder_buf`
-  * CDC / 存储 / DSP / 控制：`open_cdc_sync`、`open_rst_sync`、`open_cdc_pulse`、`open_cdc_handshake`、`open_edge_debounce`、`open_async_fifo`、`open_sync_fifo`、`open_sdp_ram`、`open_tdp_ram`、`open_cordic`、`open_fir_transposed`、`open_irq_ctrl`、`open_rr_arbiter` 等
-* 使用清单工具按拓扑依赖自动生成 `filelist.f`，杜绝漏文件或顺序错误：
+### Step 3（Gate 2A）：Verilator 二态高速回归与覆盖率
+* **怎么做**：按 **协议层（`open_axi_checker`/`open_axis_checker`）→ 事务层（Scoreboard）→ 逐拍层（按需）** 编写 C++ 测试台并执行：
   ```bash
-  python .agents/skills/ic-verilog-style/scripts/manifest_tool.py filelist \
-    --manifest rtl/common/manifest.json --modules open_axi_wr_engine open_axis_keep_pack --out build/filelist.f
+  python skills/ic-sim-debug/scripts/run_verilator_cpp.py \
+    --top <TOP> --rtl <RTL_FILES...> --tb sim/tb_<ip>.cpp \
+    --build-dir build/<ip>/exp_sim/verilator --coverage --min-line-cov 80 --min-branch-cov 80 \
+    --result-json build/<ip>/signoff/verilator_result.json
   ```
-* **Blocking AXI-Stream 流水线标准结构**：
-  ```text
-  [open_axis_join2 (1 拍)] ──▶ [N 级核心流水线 (统一 pipe_en 使能, N 拍)] ──▶ [open_skid_buffer (1 拍)]
-  总延迟 Latency = 1 + N + 1 = N + 2 拍
-  ```
-* **纯 Verilog-2001 核心纪律**（详见 `ic-verilog-style`）：
-  1. 文件首尾规范使用 `` `timescale 1ns / 1ps ``、`` `default_nettype none `` 与 `` `default_nettype wire ``；
-  2. 禁用 SystemVerilog 语法（禁止 `logic`、`always_ff`、`always_comb`、`for (int i=...)`）；
-  3. 显式对齐所有运算位宽，仅复位控制/有效位寄存器，数据通路寄存器不接复位。
+* **通过门禁**：退出码 `0`、`Errors=0`、协议检查器 0 违例、行/分支覆盖率 ≥ 80%、已记录**端到端有效吞吐**（不得仅报子模块 `II=1`）。
+* **失败如何解决**：按 `ic-sim-debug` 锁定**首个出错周期 `T_err`**，打印 `[T_err-5, T_err+2]` 局部窗口查排查表，单点修改并重跑 Gate 1 → Gate 2A（**上限 5 轮**，超限停止并输出窗口信号表求助）。
 
-### Step 3：门禁 1 — 双工具 Lint 与参数矩阵回归
-运行跨平台一键 Lint 脚本（Linux/macOS 原生执行，Windows 自动调用 WSL），通过 Verilator `1364-2001 -Wall` 与 Icarus Verilog `-g2001 -Wall` 检查：
-```bash
-python .agents/skills/ic-verilog-style/scripts/lint_v2001.py \
-  --top <TOP_MODULE> \
-  --rtl rtl/<ip>.v rtl/common/open_skid_buffer.v
-```
-若改动了通用原语，必须同步通过 `manifest_tool.py lint-matrix`（覆盖最小值、典型值、非二次幂与上界参数组合）：
-```bash
-python .agents/skills/ic-verilog-style/scripts/manifest_tool.py lint-matrix \
-  --manifest rtl/common/manifest.json --modules <MODULE_NAME> --result-json build/lint_matrix_result.json
-```
-* **退出门禁**：退出码为 `0` 且无编译警告。若有语法或位宽警告，查阅 `ic-verilog-style` 修正后复测。
-
-### Step 4：门禁 2 — 三层分离验证与仿真 `result.json` 门禁
-严禁将协议合法性、事务正确性与逐拍延迟混为一谈，必须按以下 **三层分离验收**：
-1. **协议层（Protocol）**：挂载在线检查器（`open_axi_checker` / `open_axis_checker`）及测试台握手断言，验证 `VALID` 不掉拍、payload 稳定、4 KiB 不越界、`WLAST` 与 `AWLEN` 匹配、无死锁、单侧/双侧复位恢复。
-2. **事务层（Transaction）**：以包/突发/矩阵为单位对比参考模型（Scoreboard），验证零丢包、零重复、数据与 `TKEEP`/`TID`/`TDEST`/`TUSER`/`BRESP` 一致；**允许合法的内部调度与流水深度差异**。
-3. **逐拍层（Cycle-Accurate，按需启用）**：仅当需求明确要求替换既有 `.xci` 且保持完全一致延迟时，才与参考记录进行逐拍对比；按 **`.xci` 配置 + 器件型号 + 工具版本** 归档参考记录，避免不同工具版本的合法差异误报。
-
-* **AXI-Stream 采样铁律**：在 `dut->eval()` 之后、时钟上升沿跳变**之前**锁存 `tvalid && tready`；输入 `tvalid` 拉高后在握手完成前必须保持 `tvalid` 与 `tdata` 稳定。
-* 运行跨平台一键编译仿真脚本（带覆盖率与统一 `result.json` 门禁）：
+### Step 4（Gate 2B）：ModelSim 四态 `X/Z` 验毒与中途复位
+* **怎么做**：在 Gate 2A 通过后、Vivado 综合前，执行四态主动注 `X` 仿真（测试台模板见 `skills/ic-sim-debug/resources/tb_modelsim_4state_template.v`）：
   ```bash
-  python .agents/skills/ic-sim-debug/scripts/run_verilator_cpp.py \
-    --top <TOP_MODULE> \
-    --rtl rtl/<ip>.v rtl/common/open_skid_buffer.v \
-    --tb sim/tb_<ip>.cpp \
-    --build-dir build/obj_sim \
-    --coverage --min-line-cov 80 --min-branch-cov 80 \
-    --result-json build/obj_sim/result.json
+  python skills/ic-sim-debug/scripts/run_modelsim.py \
+    --top tb_<ip>_4state --rtl <RTL_FILES...> --tb sim/tb_<ip>_4state.v \
+    --work-dir build/<ip>/exp_sim/modelsim --result-json build/<ip>/signoff/modelsim_result.json
   ```
-* **退出门禁**：即使测试台进程返回 0，只要日志检测到 `Errors=N`（N>0）/`FAIL`/`MISMATCH`（退出码 `4`）、缺少 `coverage.dat`（退出码 `5`）或覆盖率未达阈值（退出码 `6`），脚本均返回非零退出码。
+  *(未安装 ModelSim 的环境回退用 `iverilog -g2001 -Wall` 跑同一份四态测试台并标注)*
+* **通过门禁**：`vlog -vlog01compat -lint` 0 Error/0 Warning；空闲/配置气泡拍主动注 `X` 后 `X_Violations=0`、`Mismatches=0`；ROM/RAM 空闲读无 `X`；活动态中途硬复位恢复正常。
+* **失败如何解决**：
+  * 编译报错（Verilator 过而 ModelSim 挂）→ 把被前向引用的 `wire` 声明移至引用前，确认使用 `-vlog01compat`。
+  * `X_Violations > 0` → 用生成的 `open_wave.do` 溯源首个红线 `X`：补控制寄存器复位、门控空闲期 RAM/ROM `en`、隔离 `valid=0` 侧带，改完重跑 Gate 1 → 2A → 2B。
 
-### Step 5：门禁 3 — Vivado OOC 综合/实现、退出码检查与扫频 PPA 归档
-Windows 下若 `vivado.bat` 已在 `PATH` 中，脚本将通过 `shutil.which()` 自动解析完整路径（亦可显式设置 `VIVADO_BIN`）：
-```bash
-# 快速综合体检（Post-Synth）：
-python .agents/skills/ic-xilinx-vivado/scripts/run_ooc_synth.py \
-  --top <TOP_MODULE> --part <TARGET_PART> \
-  --rtl rtl/<ip>.v rtl/common/open_skid_buffer.v \
-  --out-dir build/reports/r0 --name <ip>_r0 --clk aclk --period 5.0
+### Step 5（Gate 3）：Vivado OOC 布线、CDC 与 Bus-Skew 签核
+* **怎么做**：
+  ```bash
+  python skills/ic-xilinx-vivado/scripts/run_ooc_synth.py \
+    --top <TOP> --part <PART> --rtl <RTL_FILES...> \
+    --out-dir build/<ip>/signoff/ooc --name <ip> --clk aclk --period <T_NS> --impl
+  ```
+* **通过门禁**：退出码 `0`（`WNS >= 0`、`WHS >= 0`、`Latch = 0`、`CDC Critical/Unsafe = 0`、`Methodology Critical = 0`；双时钟设计 `report_bus_skew >= 0`）；按器件/工具/约束/RTL SHA-256 记录扫频**最高通过点与下一失败点**。
+* **失败如何解决**：
+  * 退出码 `4`（Latch）→ 回 `ic-verilog-style` 补 `always @(*)` 块首默认值。
+  * 退出码 `5`（CDC / Bus-Skew）→ 按 `ic-timing-cdc` 替换为 `open_cdc_*`/`open_axis_async_fifo` 并套用标准 `set_max_delay -datapath_only` + `set_bus_skew` XDC。
+  * 退出码 `3`（`WNS < 0`）→ 读 `timing_route.rpt` Top-1 路径按 `ic-timing-cdc` 决策树修 1 处（BRAM 开输出寄存、`/R` 脚加 `extract_reset="no"`、宽交叉开关开 `IN_REG=1`）。**若 `WNS < -1.0 ns` 或局部微调 3 轮仍未收敛，禁止继续刷 Vivado 策略，必须做架构级流水切分或降并行度！**
 
-# 交付前真实布局布线 + CDC/Methodology/Power 完整签核（--impl 自动开启 --signoff）：
-python .agents/skills/ic-xilinx-vivado/scripts/run_ooc_synth.py \
-  --top <TOP_MODULE> --part <TARGET_PART> \
-  --rtl rtl/<ip>.v rtl/common/open_skid_buffer.v \
-  --out-dir build/reports/r0_impl --name <ip>_r0 --clk aclk --period 5.0 --impl
-```
-* **退出门禁与统一 `result.json`**：脚本自动生成 `<out-dir>/result.json`（可通过 `--result-json` 自定义路径），并按失败类型返回明确非零退出码：
-  * `0`：全部通过（必需报告齐全、`WNS >= 0`、`WHS >= 0`、`Latch = 0`、`CDC Critical/Unsafe = 0`）
-  * `2`：必需报告缺失
-  * `3`：时序违例（`WNS < 0` 或 `WHS < 0`；仅在扫频探测失败点时显式加 `--allow-timing-fail`）
-  * `4`：推断出锁存器（`Latch > 0`）
-  * `5`：存在 `CDC Critical / Unsafe` 路径
-* **主频口径与扫频记录规范**：
-  * 公式推导值 `1000 / (Period - WNS)` 仅标记为 **`Est Fmax (Formula)`**，严禁冒充实测主频。
-  * 性能验收必须采用**同约束对照 + 扫频双点记录**，至少记录下表字段（按器件型号、Vivado 版本与约束周期归档）：
-    | 模块 / 参考配置 | 器件 / 工具版本 | 约束周期 (ns) | LUT / FF / BRAM / DSP | WNS / WHS (ns) | 扫频最高通过点 (MHz) | 扫频下一失败点 (MHz / WNS) |
-    | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-    | `<top>` (`<params>`) | `<part>` / `<ver>` | `<T>` | `<lut>/<ff>/<bram>/<dsp>` | `<wns>/<whs>` | `<pass_mhz>` | `<fail_mhz>` (`<neg_wns>`) |
-* **多文件交付规范**：交付复杂 IP 时，附带 `manifest_tool.py filelist` 生成的 `filelist.f` 与寄存器偏移文档（若含 AXI-Lite CSR）。
-
-### Step 6：量化 PPA 迭代优化（可选）
-* 当需要进一步压缩 LUT/FF/BRAM/DSP 或提升主频时，按 `ic-ip-optimize` 闭环执行：每次仅施加 1 项原子优化，重复 **Lint → 仿真回归 → Vivado 综合/实现**，负收益立即回滚。
+### Step 6（Gate 4）：PPA 原子优化与规范交付归档
+* **怎么做**：
+  1. 如需进一步压面积或提主频，按 `ic-ip-optimize` 每次仅做 1 项原子优化，每轮完整复跑 **Gate 1 → 2A → 2B → 3**；负收益立即回滚。
+  2. 探索实验统一放在 `build/<ip>/exp_<tag>/`；最终仅固化通过全门禁的 `build/<ip>/signoff/`（含 `result.json` 与 `SHA-256`）及 `filelist.f`。
+  3. 打包或对外发布前运行隐私与规范检查：`python skills/ic-verilog-style/scripts/check_release_hygiene.py --root .`。
+* **通过门禁**：全部门禁 `result.json` 为 `PASS`、无临时脏目录混入交付、卫生扫描 0 问题。
 
 ---
 
-## 二、按需查阅的子 Skill 索引
+## 二、子 Skill 速查路由表
 
-| 使用场景 | 子 Skill 路径 |
+| 遇到的问题 / 任务 | 立刻调用 |
 | :--- | :--- |
-| 纯 Verilog-2001 编码规范、参数矩阵与 Lint 排错 | `.agents/skills/ic-verilog-style/SKILL.md` |
-| 状态机设计、AXI-Stream 握手防死锁与守卫可满足性检查 | `.agents/skills/ic-fsm-design/SKILL.md` |
-| 仿真搭建、错拍定位、覆盖率与多语言协同 | `.agents/skills/ic-sim-debug/SKILL.md` |
-| 规格冻结与开源 IP 设计方法论 | `.agents/skills/ic-ip-gen/SKILL.md` |
-| PPA 量化优化闭环与原子优化菜单 | `.agents/skills/ic-ip-optimize/SKILL.md` |
-| 时序收敛（WNS/WHS）与 CDC 跨时钟域 | `.agents/skills/ic-timing-cdc/SKILL.md` |
-| Vivado 命令行 Batch Tcl、扫频签核与报告解析 | `.agents/skills/ic-xilinx-vivado/SKILL.md` |
-
----
-
-## 三、通用工程纪律
-1. **修改必回归**：任何 RTL 改动（包括修时序或加综合属性）后，必须重新通过 Lint 与仿真回归。
-2. **数据真实可溯**：所有 LUT/FF/BRAM/DSP/WNS/WHS 数值必须来自真实工具运行输出，严禁估算或捏造。
-3. **防空转上限**：同一类错误连续修复 5 轮仍未解决时，停止盲目尝试，向用户清晰说明根因、已尝试方案与备选决策。
+| 语法、位宽、Latch 告警 / `manifest.json` / 发布卫生检查 | `skills/ic-verilog-style/SKILL.md` |
+| 状态机死锁、守卫不可满足、AXI-Stream 握手违例 | `skills/ic-fsm-design/SKILL.md` |
+| Verilator 错拍、覆盖率不足、DRE 边界矩阵、ModelSim `X` 泄露 | `skills/ic-sim-debug/SKILL.md` |
+| 规格冻结、三种等价目标、`.xci` 净室替代 | `skills/ic-ip-gen/SKILL.md` |
+| `WNS < 0`、BRAM/DSP 推断、宽开关时序、CDC/Bus-Skew | `skills/ic-timing-cdc/SKILL.md` |
+| Vivado 器件/许可证预检、Batch Tcl、扫频报告解析 | `skills/ic-xilinx-vivado/SKILL.md` |
+| 面积/主频/端到端吞吐量化优化 | `skills/ic-ip-optimize/SKILL.md` |

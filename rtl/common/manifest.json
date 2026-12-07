@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "release": "1.0",
-  "total_modules": 56,
+  "total_modules": 60,
   "modules": [
     {
       "name": "open_addr_gen_nd",
@@ -194,6 +194,73 @@
       ]
     },
     {
+      "name": "open_axil_mux",
+      "file": "open_axil_mux.v",
+      "domain": "stream_bus",
+      "deps": [
+        "open_rr_arbiter"
+      ],
+      "reset_contract": "sync_aresetn_low",
+      "latency": "1 cyc grant",
+      "throughput": "1 outstanding/ch",
+      "param_matrix": [
+        [],
+        [
+          "N_MASTERS=4",
+          "ADDR_W=12",
+          "DATA_W=32"
+        ],
+        [
+          "N_MASTERS=1",
+          "ADDR_W=8",
+          "DATA_W=64"
+        ]
+      ]
+    },
+    {
+      "name": "open_axil_reg_slice",
+      "file": "open_axil_reg_slice.v",
+      "domain": "stream_bus",
+      "deps": [
+        "open_skid_buffer"
+      ],
+      "reset_contract": "sync_aresetn_low",
+      "latency": "1 cyc per reg ch",
+      "throughput": "II=1",
+      "param_matrix": [
+        [],
+        [
+          "ADDR_W=12",
+          "DATA_W=64",
+          "REG_AW=1",
+          "REG_W=0",
+          "REG_B=1",
+          "REG_AR=0",
+          "REG_R=1"
+        ]
+      ]
+    },
+    {
+      "name": "open_axis_async_fifo",
+      "file": "open_axis_async_fifo.v",
+      "domain": "memory",
+      "deps": [
+        "open_async_fifo"
+      ],
+      "reset_contract": "coordinated_s_m_aresetn_low",
+      "latency": "FWFT + 2 cyc CDC",
+      "throughput": "II=1",
+      "param_matrix": [
+        [],
+        [
+          "DATA_W=64",
+          "KEEP_W=8",
+          "USER_W=4",
+          "ADDR_W=4"
+        ]
+      ]
+    },
+    {
       "name": "open_axis_checker",
       "file": "open_axis_checker.v",
       "domain": "stream_bus",
@@ -259,6 +326,26 @@
         [
           "S_W=8",
           "M_W=64"
+        ]
+      ]
+    },
+    {
+      "name": "open_axis_fifo",
+      "file": "open_axis_fifo.v",
+      "domain": "memory",
+      "deps": [
+        "open_sync_fifo"
+      ],
+      "reset_contract": "sync_aresetn_low",
+      "latency": "0 cyc FWFT",
+      "throughput": "II=1",
+      "param_matrix": [
+        [],
+        [
+          "DATA_W=64",
+          "KEEP_W=8",
+          "USER_W=4",
+          "ADDR_W=4"
         ]
       ]
     },
@@ -383,6 +470,13 @@
           "N_IN=2",
           "N_OUT=2",
           "DEST_W=1",
+          "OUT_REG=1"
+        ],
+        [
+          "N_IN=2",
+          "N_OUT=2",
+          "DATA_W=32",
+          "IN_REG=1",
           "OUT_REG=1"
         ]
       ]
